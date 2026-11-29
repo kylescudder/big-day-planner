@@ -1,14 +1,7 @@
 /// <reference types="vite/client" />
-import {
-  HeadContent,
-  Outlet,
-  Scripts,
-  createRootRoute
-} from '@tanstack/react-router'
-import type { ReactNode } from 'react'
-
-import { Toaster } from '@/components/ui/sonner'
+import { createRootRoute } from '@tanstack/react-router'
 import '@/styles/globals.css'
+import { RootComponent, RootDocument } from '../views/RootLayout'
 
 export const Route = createRootRoute({
   head: () => ({
@@ -23,26 +16,3 @@ export const Route = createRootRoute({
   component: RootComponent,
   shellComponent: RootDocument
 })
-
-function RootComponent() {
-  return (
-    <main className='h-screen justify-center'>
-      <Outlet />
-      <Toaster />
-    </main>
-  )
-}
-
-function RootDocument({ children }: { children: ReactNode }) {
-  return (
-    <html lang='en' suppressHydrationWarning>
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        {children}
-        <Scripts />
-      </body>
-    </html>
-  )
-}
