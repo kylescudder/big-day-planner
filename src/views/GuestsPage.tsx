@@ -18,7 +18,7 @@ export function GuestsPage() {
       <div>
         <TopBar authed={true} />
         <div className='flex items-center justify-center'>
-          <div className='h-full w-full p-6 md:max-w-7xl'>
+          <div className='h-full w-full min-w-0 px-4 py-6 font-sans sm:p-8 md:max-w-7xl'>
             <div>
               <Guests {...data} />
             </div>

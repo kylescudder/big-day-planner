@@ -69,18 +69,76 @@ test('a guest can be created and remains in the list after reload', async ({
   ).toBeHidden()
   await page.getByPlaceholder('Filter guests...').fill(surname)
   await expect(
-    page.getByRole('cell', {
-      name: `Browser ${surname}`,
-      exact: true
-    })
+    page.getByText(`Browser ${surname}`, { exact: true })
   ).toBeVisible()
   await page.reload()
   await page.getByPlaceholder('Filter guests...').fill(surname)
   await expect(
-    page.getByRole('cell', {
-      name: `Browser ${surname}`,
-      exact: true
-    })
+    page.getByText(`Browser ${surname}`, { exact: true })
   ).toBeVisible()
+  const settings = page.getByRole('group', { name: 'Wedding settings' })
+  const buttons = settings.getByRole('button')
+  await expect(buttons).toHaveCount(8)
+  const boxes = await buttons.evaluateAll((elements) =>
+    elements.map((element) => {
+      const { x, y, width, height } = element.getBoundingClientRect()
+      return { x, y, width, height }
+    })
+  )
+  expect(new Set(boxes.map((box) => Math.round(box.width))).size).toBe(1)
+  expect(boxes.every((box) => box.height >= 44)).toBe(true)
+  const rows = [...new Set(boxes.map((box) => box.y))].sort((a, b) => a - b)
+  for (let i = 1; i < rows.length; i++) {
+    expect(rows[i]! - rows[i - 1]!).toBeGreaterThanOrEqual(56)
+  }
+  await expect(
+    page.getByRole('button', { name: 'Open menu', exact: true })
+  ).toBeInViewport()
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth
+    )
+  ).toBe(true)
+  expect(
+    await page
+      .locator('table')
+      .evaluate((table) => table.scrollWidth <= table.clientWidth)
+  ).toBe(true)
   await page.screenshot({ path: info.outputPath('guests.png'), fullPage: true })
+  await page.getByRole('button', { name: 'Open menu', exact: true }).click()
+  await expect(
+    page.getByRole('menuitem', { name: 'Edit guest', exact: true })
+  ).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.getByPlaceholder('Filter guests...').fill('no-matching-guest')
+  await expect(
+    page.getByRole('status').filter({ hasText: 'No results.' })
+  ).toBeVisible()
+  await expect(page.getByText('Page 1 of 1', { exact: true })).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Go to next page', exact: true })
+  ).toBeDisabled()
+  await page.screenshot({
+    path: info.outputPath('empty-filter.png'),
+    fullPage: true
+  })
+  if (info.project.name === 'mobile') {
+    await page.setViewportSize({ width: 320, height: 740 })
+    await page.getByPlaceholder('Filter guests...').fill(surname)
+    await page
+      .getByRole('button', { name: 'Open menu', exact: true })
+      .scrollIntoViewIfNeeded()
+    await expect(
+      page.getByRole('button', { name: 'Open menu', exact: true })
+    ).toBeInViewport()
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth
+      )
+    ).toBe(true)
+    await page.screenshot({
+      path: info.outputPath('guests-narrow.png'),
+      fullPage: true
+    })
+  }
 })

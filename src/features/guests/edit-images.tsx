@@ -51,8 +51,11 @@ export function EditImages(props: {
     return (
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogTrigger asChild>
-          <Button variant='outline' className='mx-2'>
-            <ImagesIcon className='pr-2' />
+          <Button
+            variant='outline'
+            className='h-11 w-full justify-start gap-2 px-3'
+          >
+            <ImagesIcon className='h-4 w-4 shrink-0' />
             Edit Images
           </Button>
         </DialogTrigger>
@@ -83,8 +86,11 @@ export function EditImages(props: {
   return (
     <Drawer open={open} onOpenChange={setOpen}>
       <DrawerTrigger asChild>
-        <Button variant='outline' className='mx-2'>
-          <ImagesIcon className='pr-2' />
+        <Button
+          variant='outline'
+          className='h-11 w-full justify-start gap-2 px-3'
+        >
+          <ImagesIcon className='h-4 w-4 shrink-0' />
           Edit Images
         </Button>
       </DrawerTrigger>

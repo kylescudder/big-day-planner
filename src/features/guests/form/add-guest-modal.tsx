@@ -88,8 +88,8 @@ export function AddGuestModal({ guests, onNewGuest }: AddGuestModalProps) {
     return (
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogTrigger asChild>
-          <Button variant='outline' className='mr-1'>
-            <UserPlusIcon className='pr-2' />
+          <Button className='h-11 shrink-0 gap-2'>
+            <UserPlusIcon className='h-4 w-4' />
             Add Guest
           </Button>
         </DialogTrigger>
@@ -125,8 +125,8 @@ export function AddGuestModal({ guests, onNewGuest }: AddGuestModalProps) {
   return (
     <Drawer open={open} onOpenChange={setOpen}>
       <DrawerTrigger asChild>
-        <Button variant='outline' className='mr-1'>
-          <UserPlusIcon className='pr-2' />
+        <Button className='h-11 shrink-0 gap-2'>
+          <UserPlusIcon className='h-4 w-4' />
           Add Guest
         </Button>
       </DrawerTrigger>

@@ -1,4 +1,13 @@
 import * as React from 'react'
+import type { RowData } from '@tanstack/react-table'
+
+declare module '@tanstack/react-table' {
+  // Generic names must match TanStack’s merged interface.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  interface ColumnMeta<TData extends RowData, TValue> {
+    className?: string
+  }
+}
 import {
   type ColumnDef,
   type ColumnFiltersState,
@@ -61,26 +70,31 @@ export const DataTable = <TData, TValue>({
   })
 
   return (
-    <div>
-      <div className='flex items-center py-4'>
+    <div className='min-w-0'>
+      <div className='flex items-center gap-3 pb-4'>
         <Input
+          variant={null}
+          aria-label='Filter guests'
           placeholder='Filter guests...'
           value={(table.getColumn('name')?.getFilterValue() as string) ?? ''}
           onChange={(event) =>
             table.getColumn('name')?.setFilterValue(event.target.value)
           }
-          className='max-w-sm'
+          className='h-11 max-w-sm min-w-0'
         />
         <DataTableViewOptions table={table} />
       </div>
       <div className='rounded-md border'>
-        <Table>
+        <Table className='table-fixed'>
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map((header) => {
                   return (
-                    <TableHead key={header.id}>
+                    <TableHead
+                      key={header.id}
+                      className={header.column.columnDef.meta?.className}
+                    >
                       {header.isPlaceholder
                         ? null
                         : flexRender(
@@ -94,34 +108,36 @@ export const DataTable = <TData, TValue>({
             ))}
           </TableHeader>
           <TableBody>
-            {table.getRowModel().rows?.length ? (
-              table.getRowModel().rows.map((row) => (
-                <TableRow
-                  key={row.id}
-                  data-state={row.getIsSelected() && 'selected'}
-                >
-                  {row.getVisibleCells().map((cell) => (
-                    <TableCell key={cell.id}>
-                      {flexRender(
-                        cell.column.columnDef.cell,
-                        cell.getContext()
-                      )}
-                    </TableCell>
-                  ))}
-                </TableRow>
-              ))
-            ) : (
-              <TableRow>
-                <TableCell
-                  colSpan={columns.length}
-                  className='h-24 text-center'
-                >
-                  No results.
-                </TableCell>
-              </TableRow>
-            )}
+            {table.getRowModel().rows?.length
+              ? table.getRowModel().rows.map((row) => (
+                  <TableRow
+                    key={row.id}
+                    data-state={row.getIsSelected() && 'selected'}
+                  >
+                    {row.getVisibleCells().map((cell) => (
+                      <TableCell
+                        key={cell.id}
+                        className={cell.column.columnDef.meta?.className}
+                      >
+                        {flexRender(
+                          cell.column.columnDef.cell,
+                          cell.getContext()
+                        )}
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))
+              : null}
           </TableBody>
         </Table>
+        {!table.getRowModel().rows.length && (
+          <div
+            role='status'
+            className='flex h-24 items-center justify-center border-t text-sm'
+          >
+            No results.
+          </div>
+        )}
       </div>
       <DataTablePagination table={table} />
     </div>
