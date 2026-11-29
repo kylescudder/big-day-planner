@@ -72,8 +72,11 @@ export function EditDetails(props: {
     return (
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogTrigger asChild>
-          <Button variant='outline' className='mx-2'>
-            <SquarePenIcon className='pr-2' />
+          <Button
+            variant='outline'
+            className='h-11 w-full justify-start gap-2 px-3'
+          >
+            <SquarePenIcon className='h-4 w-4 shrink-0' />
             Edit Details
           </Button>
         </DialogTrigger>
@@ -103,8 +106,11 @@ export function EditDetails(props: {
   return (
     <Drawer open={open} onOpenChange={setOpen}>
       <DrawerTrigger asChild>
-        <Button variant='outline' className='mx-2'>
-          <SquarePenIcon className='pr-2' />
+        <Button
+          variant='outline'
+          className='h-11 w-full justify-start gap-2 px-3'
+        >
+          <SquarePenIcon className='h-4 w-4 shrink-0' />
           Edit Details
         </Button>
       </DrawerTrigger>
