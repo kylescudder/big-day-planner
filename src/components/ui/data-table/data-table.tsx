@@ -73,7 +73,7 @@ export const DataTable = <TData, TValue>({
         />
         <DataTableViewOptions table={table} />
       </div>
-      <div className='rounded-md border'>
+      <div className='@container rounded-md border'>
         <Table>
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
@@ -113,10 +113,12 @@ export const DataTable = <TData, TValue>({
             ) : (
               <TableRow>
                 <TableCell
-                  colSpan={columns.length}
-                  className='h-24 text-center'
+                  colSpan={table.getVisibleLeafColumns().length}
+                  className='h-24 p-0 text-center'
                 >
-                  No results.
+                  <span className='sticky left-0 flex h-24 w-[100cqw] max-w-full items-center justify-center'>
+                    No results.
+                  </span>
                 </TableCell>
               </TableRow>
             )}
