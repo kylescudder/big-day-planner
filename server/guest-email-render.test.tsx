@@ -15,19 +15,27 @@ const forename = 'Alice'
 
 // React's SSR output splits adjacent text with <!-- --> comments; drop them so
 // assertions match the rendered sentence rather than the markup between words.
-const visibleText = (markup: string) =>
-  markup.replace(/<!--[\s\S]*?-->/g, '')
+const visibleText = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, '')
 
 test('RSVP thank-you email renders the attending and declining messages', async () => {
   const attending = await render(
-    <RsvpThanksEmail forename={forename} rsvpAnswer bride="Bea" groom="Gus" />
+    <RsvpThanksEmail forename={forename} rsvpAnswer bride='Bea' groom='Gus' />
   )
   expect(attending).toContain('<!DOCTYPE html')
-  expect(visibleText(attending)).toContain('Hey Alice! Thank you for submitting your RSVP.')
-  expect(visibleText(attending)).toContain('Bea and Gus are so excited to see you there!')
+  expect(visibleText(attending)).toContain(
+    'Hey Alice! Thank you for submitting your RSVP.'
+  )
+  expect(visibleText(attending)).toContain(
+    'Bea and Gus are so excited to see you there!'
+  )
 
   const declining = await render(
-    <RsvpThanksEmail forename={forename} rsvpAnswer={false} bride="Bea" groom="Gus" />
+    <RsvpThanksEmail
+      forename={forename}
+      rsvpAnswer={false}
+      bride='Bea'
+      groom='Gus'
+    />
   )
   expect(visibleText(declining)).toContain('We are really sorry')
   expect(visibleText(declining)).not.toContain('so excited to see you there')
@@ -40,10 +48,10 @@ test('RSVP and menu notification emails include the guest name and choices', asy
   const menu = await render(
     <MenuChoiceEmail
       forename={forename}
-      starter="Soup"
-      main="Lamb"
-      pudding="Tart"
-      dietaryRequirements="Nut allergy"
+      starter='Soup'
+      main='Lamb'
+      pudding='Tart'
+      dietaryRequirements='Nut allergy'
     />
   )
   expect(visibleText(menu)).toContain('<!DOCTYPE html')
@@ -56,11 +64,15 @@ test('RSVP and menu notification emails include the guest name and choices', asy
 
 test('song choice email names the song and artist and survives plain-text rendering', async () => {
   const element: ReactElement = (
-    <SongChoiceEmail forename={forename} song="Dancing Queen" artist="ABBA" />
+    <SongChoiceEmail forename={forename} song='Dancing Queen' artist='ABBA' />
   )
   const html = await render(element)
-  expect(visibleText(html)).toContain('Alice has just submitted Dancing Queen by ABBA as their song choice!')
+  expect(visibleText(html)).toContain(
+    'Alice has just submitted Dancing Queen by ABBA as their song choice!'
+  )
 
   const text = await render(element, { plainText: true })
-  expect(visibleText(text)).toContain('Alice has just submitted Dancing Queen by ABBA as their song choice!')
+  expect(visibleText(text)).toContain(
+    'Alice has just submitted Dancing Queen by ABBA as their song choice!'
+  )
 })
