@@ -10,6 +10,7 @@ import {
 import { Checkbox } from '@/components/ui/checkbox'
 import { EllipsisIcon } from 'lucide-react'
 import { type ColumnDef } from '@tanstack/react-table'
+import { type DataTableFeatures } from '@/components/ui/data-table/table-features'
 import { DataTableColumnHeader } from '@/components/ui/data-table/data-table-column-header'
 import type { Guest } from '@/server/db/schema'
 import { EditGuestModal } from '@/features/guests/form/edit-guest-modal'
@@ -24,7 +25,7 @@ export const getGuestColumns = ({
   guests,
   onDelete,
   onEdit
-}: GuestColumnsProps): ColumnDef<Guest>[] => [
+}: GuestColumnsProps): ColumnDef<DataTableFeatures, Guest>[] => [
   {
     id: 'select',
     meta: { className: 'w-10 px-3' },

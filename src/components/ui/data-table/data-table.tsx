@@ -1,24 +1,24 @@
 import * as React from 'react'
-import type { RowData } from '@tanstack/react-table'
+import type { CellData, RowData, TableFeatures } from '@tanstack/react-table'
 
+/* eslint-disable @typescript-eslint/no-unused-vars -- generic names must match TanStack's merged interface */
 declare module '@tanstack/react-table' {
-  // Generic names must match TanStack’s merged interface.
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  interface ColumnMeta<TData extends RowData, TValue> {
+  interface ColumnMeta<
+    in out TFeatures extends TableFeatures,
+    in out TData extends RowData,
+    TValue extends CellData = CellData
+  > {
     className?: string
   }
 }
+/* eslint-enable @typescript-eslint/no-unused-vars */
 import {
   type ColumnDef,
   type ColumnFiltersState,
   type SortingState,
-  type VisibilityState,
+  type ColumnVisibilityState,
   flexRender,
-  getCoreRowModel,
-  getFilteredRowModel,
-  getPaginationRowModel,
-  getSortedRowModel,
-  useReactTable
+  useTable
 } from '@tanstack/react-table'
 
 import {
@@ -32,41 +32,42 @@ import {
 import { Input } from '@/components/ui/input'
 import { DataTablePagination } from '@/components/ui/data-table/data-table-pagination'
 import { DataTableViewOptions } from '@/components/ui/data-table/data-table-column-toggle'
+import {
+  dataTableFeatures,
+  type DataTableFeatures
+} from '@/components/ui/data-table/table-features'
 
-interface DataTableProps<TData, TValue> {
-  columns: ColumnDef<TData, TValue>[]
+interface DataTableProps<TData extends RowData> {
+  columns: ColumnDef<DataTableFeatures, TData>[]
   data: TData[]
 }
 
-export const DataTable = <TData, TValue>({
+export const DataTable = <TData extends RowData>({
   columns,
   data
-}: DataTableProps<TData, TValue>) => {
+}: DataTableProps<TData>) => {
   const [sorting, setSorting] = React.useState<SortingState>([])
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
     []
   )
   const [columnVisibility, setColumnVisibility] =
-    React.useState<VisibilityState>({})
+    React.useState<ColumnVisibilityState>({})
   const [rowSelection, setRowSelection] = React.useState({})
 
-  const table = useReactTable({
+  const table = useTable({
+    features: dataTableFeatures,
     data,
     columns,
-    getCoreRowModel: getCoreRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
-    onSortingChange: setSorting,
-    getSortedRowModel: getSortedRowModel(),
-    onColumnFiltersChange: setColumnFilters,
-    getFilteredRowModel: getFilteredRowModel(),
-    onColumnVisibilityChange: setColumnVisibility,
-    onRowSelectionChange: setRowSelection,
     state: {
       sorting,
       columnFilters,
       columnVisibility,
       rowSelection
-    }
+    },
+    onSortingChange: setSorting,
+    onColumnFiltersChange: setColumnFilters,
+    onColumnVisibilityChange: setColumnVisibility,
+    onRowSelectionChange: setRowSelection
   })
 
   return (
