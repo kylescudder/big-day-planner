@@ -8,7 +8,7 @@ import {
 } from '@/components/ui/form'
 import { TimePicker } from '@/components/ui/timepicker'
 import { FieldValues } from 'react-hook-form'
-import UploadThingImage from '@/components/ui/upload-thing'
+import ImageUpload from '@/components/ui/image-upload'
 import { Images } from '@/server/db/schema'
 import { useEffect, useState } from 'react'
 import { uploadUrl } from '@/lib/uploads'
@@ -80,7 +80,7 @@ export function EditTimingsForm(props: { form: any }) {
             </FormItem>
           )}
         />
-        <UploadThingImage
+        <ImageUpload
           onUploadCompleteAction={setUploadedLogoImage}
           disabled={uploadedLogoImage !== undefined}
           type={ImageType.LOGO}

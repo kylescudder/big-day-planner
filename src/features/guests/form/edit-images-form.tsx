@@ -1,6 +1,6 @@
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
-import UploadThingImage from '@/components/ui/upload-thing'
+import ImageUpload from '@/components/ui/image-upload'
 import { ImageType } from '@/consts/image-types'
 import { uploadUrl } from '@/lib/uploads'
 import { Images } from '@/server/db/schema'
@@ -10,7 +10,7 @@ import { useEffect, useState } from 'react'
 
 export function EditImagesForm(props: {
   images: Images[]
-  setUploadedImages: (images: Images[]) => void
+  setUploadedImages: (update: (images: Images[]) => Images[]) => void
 }) {
   const logoImage = props.images.filter(
     (image) => image.type === ImageType.LOGO
@@ -48,23 +48,30 @@ export function EditImagesForm(props: {
   const displayedRSVPImage = uploadedRSVPImage || rsvpImage
   const displayedFooterImage = uploadedFooterImage || footerImage
 
+  // Keeps one new upload per type until the planner saves.
+  const addUpload = (image: Images) =>
+    props.setUploadedImages((uploads) => [
+      ...uploads.filter((upload) => upload.type !== image.type),
+      image
+    ])
+
   const handleLogoUpload = (image: Images) => {
     setUploadedLogoImage(image)
-    props.setUploadedImages([...props.images, image])
+    addUpload(image)
   }
 
   const handleRSVPUpload = (image: Images) => {
     setUploadedRSVPImage(image)
-    props.setUploadedImages([...props.images, image])
+    addUpload(image)
   }
   const handleFooterUpload = (image: Images) => {
     setUploadedFooterImage(image)
-    props.setUploadedImages([...props.images, image])
+    addUpload(image)
   }
   // --- Landing Page Upload Handler ---
   const handleLandingUpload = (image: Images) => {
     setUploadedLandingImage(image)
-    props.setUploadedImages([...props.images, image])
+    addUpload(image)
   }
 
   const deleteImage = (image: Images | undefined, type: ImageType) => {
@@ -128,7 +135,7 @@ export function EditImagesForm(props: {
           <Label htmlFor='logo'>Logo</Label>
         </div>
         <div className='flex items-center justify-between'>
-          <UploadThingImage
+          <ImageUpload
             onUploadCompleteAction={handleLogoUpload}
             disabled={uploadedLogoImage !== undefined}
             type={ImageType.LOGO}
@@ -144,7 +151,7 @@ export function EditImagesForm(props: {
           <Label htmlFor='rsvp'>RSVP</Label>
         </div>
         <div className='flex items-center justify-between'>
-          <UploadThingImage
+          <ImageUpload
             onUploadCompleteAction={handleRSVPUpload}
             disabled={uploadedRSVPImage !== undefined}
             type={ImageType.RSVP}
@@ -160,7 +167,7 @@ export function EditImagesForm(props: {
           <Label htmlFor='footer'>Footer</Label>
         </div>
         <div className='flex items-center justify-between'>
-          <UploadThingImage
+          <ImageUpload
             onUploadCompleteAction={handleFooterUpload}
             disabled={uploadedFooterImage !== undefined}
             type={ImageType.FOOTER}
@@ -177,7 +184,7 @@ export function EditImagesForm(props: {
           <Label htmlFor='landing'>Landing Page Image</Label>
         </div>
         <div className='flex items-center justify-between'>
-          <UploadThingImage
+          <ImageUpload
             onUploadCompleteAction={handleLandingUpload}
             disabled={uploadedLandingImage !== undefined}
             type={ImageType.LANDING}
