@@ -4,9 +4,11 @@
 //    unless E2E_DATABASE_URL already names a disposable local database.
 // 2. Migrates it and seeds a throwaway, verified password user. The random
 //    credentials exist only in this process and the Playwright child.
-// 3. Builds the app, then runs Playwright. playwright.config.ts starts the
+// 3. Starts the local Garage image store (./start-storage.sh, needs Docker)
+//    unless S3_ENDPOINT is already set, with a bucket used only by e2e runs.
+// 4. Builds the app, then runs Playwright. playwright.config.ts starts the
 //    production server against the throwaway database on a free port.
-// 4. Stops the cluster and deletes its directory, even on failure.
+// 5. Stops the cluster (and a Garage it started) even on failure.
 //
 // No production data, accounts or secrets are used.
 import { spawn, spawnSync } from 'node:child_process'
@@ -144,11 +146,53 @@ async function seedUser(databaseUrl: string) {
   return { email, password }
 }
 
+const storageContainer = 'big-day-planner-garage'
+async function imageStorage() {
+  if (process.env.S3_ENDPOINT) return {}
+  const docker = (...args: string[]) =>
+    spawnSync('docker', args).stdout?.toString().trim() ?? ''
+  const existed = docker('ps', '-aq', '-f', `name=^${storageContainer}$`) !== ''
+  const wasRunning =
+    docker('ps', '-q', '-f', `name=^${storageContainer}$`) !== ''
+  // A new store gets a free port; an existing one keeps the port it has.
+  run(['./start-storage.sh'], {
+    ...process.env,
+    S3_PORT: String(await freePort()),
+    S3_BUCKET: 'big-day-planner-e2e'
+  })
+  if (!existed)
+    cleanup.push(() => {
+      spawnSync('docker', ['rm', '-f', storageContainer])
+      spawnSync('docker', [
+        'volume',
+        'rm',
+        `${storageContainer}-meta`,
+        `${storageContainer}-data`
+      ])
+    })
+  else if (!wasRunning)
+    cleanup.push(() => void spawnSync('docker', ['stop', storageContainer]))
+  const port = docker('port', storageContainer, '3900/tcp').match(
+    /:(\d+)\s*$/m
+  )?.[1]
+  if (!port) throw new Error('Could not find the local Garage port.')
+  // The development-only key from .env.example and ./start-storage.sh.
+  return {
+    S3_ENDPOINT: `http://127.0.0.1:${port}`,
+    S3_REGION: 'garage',
+    S3_BUCKET: 'big-day-planner-e2e',
+    S3_ACCESS_KEY_ID: 'GK0000000000000000000000de',
+    S3_SECRET_ACCESS_KEY:
+      '00000000000000000000000000000000000000000000000000000000000000de'
+  }
+}
+
 let exitCode = 1
 try {
   const databaseUrl = await throwawayDatabase()
   run(MIGRATE, { ...process.env, DATABASE_URL: databaseUrl })
   const user = await seedUser(databaseUrl)
+  const storage = await imageStorage()
   if (process.env.E2E_SKIP_BUILD !== '1') run(BUILD)
 
   const port = await freePort()
@@ -163,6 +207,7 @@ try {
         E2E_PORT: String(port),
         E2E_BASE_URL: origin,
         E2E_DATABASE_URL: databaseUrl,
+        ...storage,
         E2E_USERNAME: user.email,
         E2E_PASSWORD: user.password,
         // Production server settings for the throwaway environment. Email is

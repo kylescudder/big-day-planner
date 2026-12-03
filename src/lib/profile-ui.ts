@@ -26,7 +26,7 @@ export const profileFields = [
 ]
 
 // The profile photo is stored privately in the app's database through
-// /api/profile/avatar, never in UploadThing.
+// /api/profile/avatar, separately from the public wedding images.
 export const profileAvatar = {
   enabled: true,
   size: 512,

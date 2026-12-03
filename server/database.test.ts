@@ -27,6 +27,33 @@ const sql = postgres(testUrl, {
   onnotice: () => {}
 })
 const guestId = '77777777-7777-4777-8777-777777777777'
+
+// An in-memory stand-in for the Garage bucket, for handler tests.
+function memoryImageStore() {
+  const objects = new Map<string, { body: Uint8Array; type: string }>()
+  return Object.assign(
+    {
+      async put(key: string, body: Uint8Array, type: string) {
+        objects.set(key, { body: new Uint8Array(body), type })
+      },
+      async get(key: string) {
+        const object = objects.get(key)
+        if (!object) return null
+        return {
+          body: new Response(object.body as Uint8Array<ArrayBuffer>).body!,
+          type: object.type,
+          size: object.body.byteLength,
+          etag: `"${Bun.hash(object.body).toString(16)}"`
+        }
+      },
+      async delete(key: string) {
+        objects.delete(key)
+      },
+      async check() {}
+    },
+    { objects }
+  )
+}
 const partnerId = '88888888-8888-4888-8888-888888888888'
 
 async function migrate() {
@@ -919,7 +946,31 @@ describe('Better Auth', () => {
     const fixture = await authFixture()
     const { cookie, user } = await signIn(fixture)
     const { trpcHandler } = await import('../src/server/trpc-handler')
-    const { requireUploader } = await import('../src/server/uploadthing')
+    const { createImageHandler } = await import('../src/server/image-handler')
+    const upload = createImageHandler(memoryImageStore(), {
+      origin: authOrigin,
+      allowedEmails,
+      getSession: (headers) => fixture.auth.api.getSession({ headers })
+    })
+    const png = new Uint8Array(
+      await sharp({
+        create: { width: 4, height: 4, channels: 3, background: '#000' }
+      })
+        .png()
+        .toBuffer()
+    )
+    const uploadAs = (cookie: string) =>
+      upload(
+        new Request(authOrigin + '/api/images', {
+          method: 'POST',
+          headers: {
+            Origin: authOrigin,
+            Cookie: cookie,
+            'Content-Type': 'image/png'
+          },
+          body: png
+        })
+      )
     const trpc = (path: string, init: RequestInit = {}) =>
       trpcHandler(new Request(authOrigin + '/api/trpc/' + path, init))
 
@@ -929,14 +980,8 @@ describe('Better Auth', () => {
     expect(signedIn.status).toBe(200)
     const session = await trpc('session', { headers: { Cookie: cookie } })
     expect((await session.json()).result.data.json.userId).toBe(user.id)
-    expect(
-      await requireUploader({
-        req: new Request(authOrigin, { headers: { Cookie: cookie } })
-      })
-    ).toEqual({ userId: user.id })
-    await expect(
-      requireUploader({ req: new Request(authOrigin) })
-    ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    expect((await uploadAs(cookie)).status).toBe(201)
+    expect((await uploadAs('')).status).toBe(401)
 
     // Guest responses work without a session; cross-site writes are refused.
     const guestByKey = (origin: string) =>
@@ -966,11 +1011,7 @@ describe('Better Auth', () => {
     expect(
       (await trpc('guestsPage', { headers: { Cookie: cookie } })).status
     ).toBe(401)
-    await expect(
-      requireUploader({
-        req: new Request(authOrigin, { headers: { Cookie: cookie } })
-      })
-    ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    expect((await uploadAs(cookie)).status).toBe(403)
     expect(
       (
         await fixture.request(
@@ -1165,5 +1206,256 @@ describe('Better Auth', () => {
         )
       ).status
     ).toBe(401)
+  })
+
+  test('wedding images are planner-only uploads, re-encoded, and served publicly from storage', async () => {
+    const fixture = await authFixture()
+    const { cookie, user } = await signIn(fixture)
+    const { createImageHandler } = await import('../src/server/image-handler')
+    const store = memoryImageStore()
+    const handler = createImageHandler(store, {
+      origin: authOrigin,
+      allowedEmails,
+      getSession: (headers) => fixture.auth.api.getSession({ headers }),
+      legacyUrl: (key) => 'https://legacy.example/f/' + key
+    })
+    const upload = (
+      body: BodyInit,
+      type = 'image/png',
+      session = cookie,
+      extra: Record<string, string> = {}
+    ) =>
+      handler(
+        new Request(authOrigin + '/api/images', {
+          method: 'POST',
+          body,
+          headers: {
+            Origin: authOrigin,
+            Cookie: session,
+            'Content-Type': type,
+            ...extra
+          }
+        })
+      )
+    const get = (key: string, headers: Record<string, string> = {}) =>
+      handler(new Request(authOrigin + '/api/images/' + key, { headers }))
+
+    // A large transparent PNG logo with metadata.
+    const logo = new Uint8Array(
+      await sharp({
+        create: {
+          width: 3000,
+          height: 1500,
+          channels: 4,
+          background: { r: 200, g: 20, b: 60, alpha: 0.5 }
+        }
+      })
+        .png()
+        .withMetadata({ exif: { IFD0: { Artist: 'Test metadata to strip' } } })
+        .toBuffer()
+    )
+
+    // Signed out, cross-site, wrong type, not an image, too large.
+    expect((await upload(logo, 'image/png', '')).status).toBe(401)
+    expect(
+      (
+        await upload(logo, 'image/png', cookie, {
+          Origin: 'https://evil.example'
+        })
+      ).status
+    ).toBe(403)
+    expect(
+      (await upload('<svg onload="alert(1)"/>', 'image/svg+xml')).status
+    ).toBe(415)
+    expect((await upload('<svg onload="alert(1)"/>', 'image/png')).status).toBe(
+      415
+    )
+    expect((await upload('GIF89a not really', 'image/jpeg')).status).toBe(415)
+    expect((await upload(new Uint8Array(10 * 1024 * 1024 + 1))).status).toBe(
+      413
+    )
+    expect(store.objects.size).toBe(0)
+
+    // Upload: re-encoded as PNG, transparency kept, capped at 2560 px, no EXIF.
+    const created = await upload(logo)
+    expect(created.status).toBe(201)
+    const { key } = (await created.json()) as { key: string }
+    expect(key).toMatch(/^[0-9a-f-]{36}\.png$/)
+    const served = await get(key)
+    expect(served.status).toBe(200)
+    expect(served.headers.get('Content-Type')).toBe('image/png')
+    expect(served.headers.get('Cache-Control')).toBe(
+      'public, max-age=31536000, immutable'
+    )
+    expect(served.headers.get('X-Content-Type-Options')).toBe('nosniff')
+    expect(served.headers.get('Content-Security-Policy')).toBe(
+      "default-src 'none'; sandbox"
+    )
+    const metadata = await sharp(
+      Buffer.from(await served.arrayBuffer())
+    ).metadata()
+    expect(metadata.format).toBe('png')
+    expect(metadata.width).toBe(2560)
+    expect(metadata.height).toBe(1280)
+    expect(metadata.hasAlpha).toBe(true)
+    expect(metadata.exif).toBeUndefined()
+
+    // Browsers revalidate with the ETag.
+    const etag = served.headers.get('ETag')!
+    expect((await get(key, { 'If-None-Match': etag })).status).toBe(304)
+
+    // Phone photos keep their format and are turned upright.
+    const photo = await upload(
+      new Uint8Array(
+        await sharp({
+          create: { width: 30, height: 20, channels: 3, background: '#88aa22' }
+        })
+          .jpeg()
+          .withMetadata({ orientation: 6 })
+          .toBuffer()
+      ),
+      'image/jpeg'
+    )
+    expect(photo.status).toBe(201)
+    const photoKey = ((await photo.json()) as { key: string }).key
+    expect(photoKey).toMatch(/\.jpg$/)
+    const upright = await sharp(
+      Buffer.from(await (await get(photoKey)).arrayBuffer())
+    ).metadata()
+    expect([upright.width, upright.height]).toEqual([20, 30])
+
+    // Missing images: old UploadThing keys go to the legacy copy until they
+    // are copied; new keys and invalid keys are simply not found.
+    const legacy = await get('abcDEF123-legacy_key.png')
+    expect(legacy.status).toBe(302)
+    expect(legacy.headers.get('Location')).toBe(
+      'https://legacy.example/f/abcDEF123-legacy_key.png'
+    )
+    expect((await get(crypto.randomUUID() + '.png')).status).toBe(404)
+    expect((await get('..%2Fsecret')).status).toBe(404)
+    expect((await get('%E0%A4%A')).status).toBe(404)
+    expect(
+      (
+        await handler(
+          new Request(authOrigin + '/api/images/' + key, { method: 'DELETE' })
+        )
+      ).status
+    ).toBe(405)
+
+    // Removed or unverified planners lose upload access straight away.
+    await sql`UPDATE auth_user SET email_verified = false WHERE id = ${user.id}`
+    expect((await upload(logo)).status).toBe(403)
+    await sql`UPDATE auth_user SET email_verified = true WHERE id = ${user.id}`
+
+    // Storage failures are not exposed.
+    const broken = createImageHandler(
+      {
+        ...store,
+        get: async () => {
+          throw new Error('secret storage detail')
+        }
+      },
+      {
+        origin: authOrigin,
+        allowedEmails,
+        getSession: async () => null
+      }
+    )
+    const failure = await broken(new Request(authOrigin + '/api/images/' + key))
+    expect(failure.status).toBe(500)
+    expect(await failure.text()).not.toContain('secret')
+  })
+})
+
+// Runs against a real Garage when TEST_S3_ENDPOINT is set (CI starts one with
+// ./start-storage.sh); the handler tests above use an in-memory bucket.
+describe.skipIf(!process.env.TEST_S3_ENDPOINT)('image storage (Garage)', () => {
+  beforeAll(() => {
+    process.env.S3_ENDPOINT = process.env.TEST_S3_ENDPOINT
+    process.env.S3_REGION = 'garage'
+    process.env.S3_BUCKET = process.env.TEST_S3_BUCKET || 'big-day-planner'
+    process.env.S3_ACCESS_KEY_ID =
+      process.env.TEST_S3_ACCESS_KEY_ID || 'GK0000000000000000000000de'
+    process.env.S3_SECRET_ACCESS_KEY =
+      process.env.TEST_S3_SECRET_ACCESS_KEY ||
+      '00000000000000000000000000000000000000000000000000000000000000de'
+  })
+
+  test('stores, serves and deletes objects in the bucket', async () => {
+    const { s3ImageStore } = await import('../src/server/image-store')
+    const store = s3ImageStore()
+    await store.check()
+    const key = `${crypto.randomUUID()}.png`
+    const body = crypto.getRandomValues(new Uint8Array(4096))
+    await store.put(key, body, 'image/png')
+    const stored = await store.get(key)
+    expect(stored?.type).toBe('image/png')
+    expect(stored?.size).toBe(body.byteLength)
+    expect(stored?.etag).toMatch(/^"[0-9a-f]+"$/)
+    expect(
+      Buffer.from(await new Response(stored!.body).arrayBuffer()).equals(
+        Buffer.from(body)
+      )
+    ).toBe(true)
+    await store.delete(key)
+    expect(await store.get(key)).toBeNull()
+    expect(() => s3ImageStore({})).toThrow(
+      'Image storage is not configured: S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY'
+    )
+    await expect(
+      s3ImageStore({
+        ...process.env,
+        S3_SECRET_ACCESS_KEY: 'f'.repeat(64)
+      }).check()
+    ).rejects.toThrow()
+  })
+
+  test('replaced and deleted images are removed once nothing uses them', async () => {
+    const { imageStore } = await import('../src/server/image-store')
+    const { updateImage, deleteImages, updateTimings, deleteTimings } =
+      await import('../src/server/repository')
+    const store = imageStore()
+    const put = async () => {
+      const key = `${crypto.randomUUID()}.png`
+      await store.put(key, new Uint8Array([1, 2, 3]), 'image/png')
+      return key
+    }
+    const exists = async (key: string) => {
+      const object = await store.get(key)
+      await object?.body.cancel()
+      return !!object
+    }
+    await sql`DELETE FROM image`
+    await sql`DELETE FROM timing`
+
+    const first = await put()
+    const id = crypto.randomUUID()
+    await updateImage({ id, type: 'footer', key: first })
+    const second = await put()
+    await updateImage({ id: crypto.randomUUID(), type: 'footer', key: second })
+    expect(await exists(first)).toBe(false)
+    expect(await exists(second)).toBe(true)
+    // The planner's Save re-sends every image; unchanged ones stay.
+    await updateImage({ id: crypto.randomUUID(), type: 'footer', key: second })
+    expect(await exists(second)).toBe(true)
+    const footers = await sql`SELECT key FROM image WHERE type = 'footer'`
+    expect(footers.map(({ key }) => key)).toEqual([second])
+
+    // An image a timing still uses is kept.
+    const timing = {
+      id: crypto.randomUUID(),
+      time: new Date(),
+      event: 'Ceremony',
+      altText: null,
+      imageUrl: second
+    }
+    await updateTimings(timing)
+    const [footer] = await sql`SELECT id FROM image WHERE type = 'footer'`
+    await deleteImages({ id: footer!.id, type: 'footer', key: second })
+    expect(await exists(second)).toBe(true)
+    await deleteTimings(timing)
+    expect(await exists(second)).toBe(false)
+    const [remaining] = await sql`SELECT count(*)::int AS images FROM image`
+    expect(remaining!.images).toBe(0)
   })
 })

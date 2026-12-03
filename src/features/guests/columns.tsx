@@ -28,6 +28,7 @@ export const getGuestColumns = ({
 }: GuestColumnsProps): ColumnDef<DataTableFeatures, Guest>[] => [
   {
     id: 'select',
+    meta: { className: 'w-10 px-3' },
     header: ({ table }) => (
       <Checkbox
         checked={
@@ -50,40 +51,52 @@ export const getGuestColumns = ({
   },
   {
     accessorKey: 'name',
+    enableHiding: false,
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title='Name' />
     ),
     cell: ({ row }) => {
       const name = `${row.original.forename} ${row.original.surname}`
-      return <div className='font-medium'>{name}</div>
+      return (
+        <div className='space-y-1 [overflow-wrap:anywhere]'>
+          <div className='font-medium'>{name}</div>
+          <div className='text-muted-foreground space-y-1 text-xs md:hidden'>
+            <p>{row.original.email}</p>
+            <p>{row.original.phone}</p>
+            <p>RSVP: {row.original.rsvp ? 'Yes' : 'No'}</p>
+          </div>
+        </div>
+      )
     },
     accessorFn: (row) => `${row.forename} ${row.surname}`
   },
   {
     accessorKey: 'email',
+    meta: { className: 'hidden w-[28%] break-all md:table-cell' },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title='Email' />
     )
   },
   {
     accessorKey: 'phone',
+    meta: { className: 'hidden w-[16%] break-all md:table-cell' },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title='Phone' />
     )
   },
   {
-    accessorKey: 'rsvpd',
+    accessorKey: 'rsvp',
+    meta: { className: 'hidden w-24 px-2 md:table-cell' },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="RSVP'd" />
     ),
     cell: ({ row }) => (
-      <div className='text-right font-medium'>
-        {row.getValue('rsvpd') ? 'Yes' : 'No'}
-      </div>
+      <div className='font-medium'>{row.getValue('rsvp') ? 'Yes' : 'No'}</div>
     )
   },
   {
     id: 'actions',
+    meta: { className: 'w-12 px-2' },
     cell: function ActionsCell({ row }) {
       const guest = row.original
       const [editOpen, setEditOpen] = useState(false)

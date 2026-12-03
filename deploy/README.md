@@ -69,7 +69,6 @@ SONG_REQUEST_EMAIL=<address that receives song requests>
 # Optional: the postcode lookup is off unless both are set
 GETADDRESS_URL=https://api.getaddress.io
 GETADDRESS_API_KEY=<getAddress.io key>
-UPLOADTHING_TOKEN=<UploadThing token>
 BETTER_AUTH_URL=https://<public planner hostname>
 BETTER_AUTH_SECRET=<stable, cryptographically random app-specific secret>
 BREVO_API_KEY=<Big Day Planner transactional API key>
@@ -82,6 +81,46 @@ The previous keys lived in a Vercel project that has since been deleted;
 collect or reissue them from each provider. Unknown variables in `app.env` are
 ignored. `app.env` is ignored by Git and Docker; never print it or resolved
 Compose output.
+
+## Image storage
+
+Wedding images (logo, RSVP, footer, landing and timing images) are stored in
+the app's bucket on Herman's shared Garage, an S3-compatible store described in
+deploy-core's `docs/object-storage.md`. Garage is private: it has no public
+hostname and is only reachable on the `platform-storage` network. The app
+uploads and serves every image itself:
+
+- `POST /api/images` needs a verified, allowlisted planner and a same-origin
+  request. It accepts JPEG, PNG or WebP up to 10 MB, checked by signature,
+  re-encodes it in the same format with `sharp` (EXIF and GPS removed, turned
+  upright, at most 2560 px) and stores it as `<uuid>.<jpg|png|webp>`.
+- `GET /api/images/<key>` is public, because guest pages show the images. It
+  is served with `immutable` caching, an ETag, `nosniff` and a sandboxing CSP.
+- An image is deleted from the bucket once no image or timing row uses it.
+
+Provision the bucket and key with deploy-core's Garage script. It writes
+`storage.env` (0600) next to `app.env` with `S3_ENDPOINT`, `S3_REGION`,
+`S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`; Compose reads both
+files. Acceptance (`deploy/verify.ts`) writes, serves and deletes a probe
+image, so a deploy without working storage is rolled back.
+
+### Moving from UploadThing (once)
+
+Images uploaded before this release are still on UploadThing under their
+original keys. Until they are copied, `GET /api/images/<key>` redirects such a
+key to its UploadThing URL, so nothing breaks in between. After the first
+deploy with storage:
+
+```sh
+cd /Users/kyle/platform/apps/big-day-planner
+docker compose exec -T web bun deploy/copy-uploadthing-images.ts
+```
+
+It copies every image the database refers to into the bucket under the same
+key and reads each back to compare. It is safe to re-run and exits non-zero if
+any copy failed. Once it reports `0 failed`, remove `UPLOADTHING_TOKEN` from
+`app.env`; the UploadThing redirect and this script are removed in a later
+release.
 
 ## Sign-in (Better Auth)
 
@@ -143,7 +182,7 @@ Uploads are limited to 2 MB of JPEG, PNG or WebP, checked by signature,
 re-encoded with `sharp` to a 256 px JPEG without metadata, and stored in the
 `user_profile` table, so the photo is private and covered by the database
 backups. It is served with `no-store`, `nosniff` and same-origin CORP. It never
-goes to UploadThing, which stays for wedding images. Email codes remain the
+goes to the image bucket, which is for public wedding images. Email codes remain the
 recovery method. For mobile
 reloads while waiting for a code, tab-scoped session storage keeps only the
 pending email and request time for ten minutes; it never stores the code.
