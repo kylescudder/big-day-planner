@@ -22,6 +22,7 @@ import {
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { ImagesIcon } from 'lucide-react'
 import { useState } from 'react'
+import { toast } from 'sonner'
 import { EditImagesForm } from './form/edit-images-form'
 import { Images } from '@/server/db/schema'
 import { trpc } from '@/lib/trpc'
@@ -36,14 +37,16 @@ export function EditImages(props: {
   const isDesktop = useMediaQuery('(min-width: 768px)')
 
   const handleSave = async () => {
-    uploadedImages.forEach((image) => {
-      trpc.image.update.mutate(image)
-    })
     try {
+      await Promise.all(
+        uploadedImages.map((image) => trpc.image.update.mutate(image))
+      )
+      setUploadedImages([])
       props.onImagesSave()
       setOpen(false)
     } catch (error) {
       console.error('Error saving images:', error)
+      toast.error('The images could not be saved. Please try again.')
     }
   }
 

@@ -4,7 +4,7 @@ Plan your big day with this site! Guests open their invitation with a unique
 code to RSVP, choose their menu and request a song; the couple manage guests
 and wedding details at `/guests`.
 
-Built with TanStack Start, React, a tRPC API, Better Auth (see `deploy/README.md`), Drizzle and PostgreSQL, using Bun.
+Built with TanStack Start, React, a tRPC API, Better Auth (see `deploy/README.md`), Drizzle and PostgreSQL, using Bun. Wedding images are stored in Garage, an S3-compatible store, and served by the app.
 
 ## Development
 
@@ -12,13 +12,16 @@ Built with TanStack Start, React, a tRPC API, Better Auth (see `deploy/README.md
 bun install
 cp .env.example .env    # then fill in the keys
 ./start-database.sh
+./start-storage.sh      # local Garage for wedding images
 bun run db:migrate
 bun run dev
 ```
 
 - `bun run db:generate` creates a migration after changing `src/server/db/schema.ts`.
 - `bun run typecheck`, `bun run format:check` and
-  `TEST_DATABASE_URL=… bun run test` match CI.
+  `TEST_DATABASE_URL=… bun run test` match CI. With `./start-storage.sh`
+  running, `TEST_S3_ENDPOINT=http://127.0.0.1:3900` also runs the image
+  storage tests against a real Garage.
 
 ## Deployment
 

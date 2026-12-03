@@ -34,10 +34,13 @@ jobs:
           persist-credentials: false
       - name: Typecheck and build
         run: docker build --target build -t big-day-planner:checks .
+      - name: Start disposable image storage
+        run: ./start-storage.sh
       - name: Check formatting and test
         run: |
           docker run --rm --network host \
             -e TEST_DATABASE_URL=postgres://big_day_planner_test_owner@127.0.0.1:5432/big_day_planner_test \
+            -e TEST_S3_ENDPOINT=http://127.0.0.1:3900 \
             big-day-planner:checks sh -c 'bun run format:check && bun run test && bun run test:connections'
       - name: Test deployment hooks
         run: python3 -B -m unittest discover -s deploy -p 'test_*.py' -v

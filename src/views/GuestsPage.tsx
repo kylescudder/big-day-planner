@@ -1,6 +1,5 @@
 import { getRouteApi } from '@tanstack/react-router'
 import { ThemeProvider } from 'next-themes'
-import { Toaster } from '@/components/ui/sonner'
 import Guests from '@/features/guests/guests'
 import TopBar from '@/features/guests/top-bar'
 
@@ -22,7 +21,6 @@ export function GuestsPage() {
             <div>
               <Guests {...data} />
             </div>
-            <Toaster />
           </div>
         </div>
       </div>

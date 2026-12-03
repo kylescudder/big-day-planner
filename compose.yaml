@@ -14,8 +14,12 @@ services:
     mem_limit: 384m
     cpus: 1
     pids_limit: 128
-    # Protected (0600) file with sign-in, Resend, getAddress and UploadThing keys.
-    env_file: app.env
+    # Protected (0600) files: app.env has sign-in, Resend and getAddress keys;
+    # storage.env has the app's Garage bucket key, written by the platform's
+    # Garage provisioning script.
+    env_file:
+      - app.env
+      - storage.env
     environment:
       NODE_ENV: production
       PORT: '3000'
@@ -28,6 +32,7 @@ services:
       platform-web:
         aliases: [big-day-planner]
       platform-db: {}
+      platform-storage: {}
     logging:
       driver: json-file
       options:
@@ -40,4 +45,6 @@ networks:
   platform-web:
     external: true
   platform-db:
+    external: true
+  platform-storage:
     external: true
