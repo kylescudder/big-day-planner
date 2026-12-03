@@ -104,24 +104,6 @@ Provision the bucket and key with deploy-core's Garage script. It writes
 files. Acceptance (`deploy/verify.ts`) writes, serves and deletes a probe
 image, so a deploy without working storage is rolled back.
 
-### Moving from UploadThing (once)
-
-Images uploaded before this release are still on UploadThing under their
-original keys. Until they are copied, `GET /api/images/<key>` redirects such a
-key to its UploadThing URL, so nothing breaks in between. After the first
-deploy with storage:
-
-```sh
-cd /Users/kyle/platform/apps/big-day-planner
-docker compose exec -T web bun deploy/copy-uploadthing-images.ts
-```
-
-It copies every image the database refers to into the bucket under the same
-key and reads each back to compare. It is safe to re-run and exits non-zero if
-any copy failed. Once it reports `0 failed`, remove `UPLOADTHING_TOKEN` from
-`app.env`; the UploadThing redirect and this script are removed in a later
-release.
-
 ## Sign-in (Better Auth)
 
 Planners sign in with Better Auth. The `0001_better_auth` migration adds

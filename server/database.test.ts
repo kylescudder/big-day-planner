@@ -1216,8 +1216,7 @@ describe('Better Auth', () => {
     const handler = createImageHandler(store, {
       origin: authOrigin,
       allowedEmails,
-      getSession: (headers) => fixture.auth.api.getSession({ headers }),
-      legacyUrl: (key) => 'https://legacy.example/f/' + key
+      getSession: (headers) => fixture.auth.api.getSession({ headers })
     })
     const upload = (
       body: BodyInit,
@@ -1324,13 +1323,16 @@ describe('Better Auth', () => {
     ).metadata()
     expect([upright.width, upright.height]).toEqual([20, 30])
 
-    // Missing images: old UploadThing keys go to the legacy copy until they
-    // are copied; new keys and invalid keys are simply not found.
-    const legacy = await get('abcDEF123-legacy_key.png')
-    expect(legacy.status).toBe(302)
-    expect(legacy.headers.get('Location')).toBe(
-      'https://legacy.example/f/abcDEF123-legacy_key.png'
-    )
+    // Images copied from UploadThing keep their original keys and are served
+    // from the bucket like any other. Missing keys of either shape are not
+    // found; nothing redirects to UploadThing any more.
+    await store.put('abcDEF123-copied_key.png', logo, 'image/png')
+    const copied = await get('abcDEF123-copied_key.png')
+    expect(copied.status).toBe(200)
+    expect(copied.headers.get('Content-Type')).toBe('image/png')
+    const missingCopied = await get('abcDEF123-missing_key.png')
+    expect(missingCopied.status).toBe(404)
+    expect(missingCopied.headers.get('Location')).toBeNull()
     expect((await get(crypto.randomUUID() + '.png')).status).toBe(404)
     expect((await get('..%2Fsecret')).status).toBe(404)
     expect((await get('%E0%A4%A')).status).toBe(404)
