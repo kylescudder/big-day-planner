@@ -9,11 +9,6 @@ type Settings = {
   origin: string
   allowedEmails: readonly string[]
   getSession: (headers: Headers) => Promise<{ user: Identity } | null>
-  /**
-   * Where images uploaded before the move to Garage were served from. Used
-   * only for keys not yet copied into the bucket; remove once they all are.
-   */
-  legacyUrl?: (key: string) => string
 }
 
 import { imagesPath } from './image-paths'
@@ -32,8 +27,6 @@ type Format = keyof typeof formats
 // Keys from this app are `<uuid>.<extension>`. Keys copied from UploadThing
 // keep their original (letters, digits, `-`, `_` and `.`) names.
 const keyPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/
-const newKeyPattern =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(?:jpg|png|webp)$/
 export const isImageKey = (key: unknown): key is string =>
   typeof key === 'string' && keyPattern.test(key)
 
@@ -156,14 +149,7 @@ export function createImageHandler(store: ImageStore, settings: Settings) {
   async function serve(request: Request, key: string) {
     if (!isImageKey(key)) return json({ error: 'Not found' }, 404)
     const image = await store.get(key)
-    if (!image) {
-      if (settings.legacyUrl && !newKeyPattern.test(key))
-        return new Response(null, {
-          status: 302,
-          headers: { Location: settings.legacyUrl(key), ...jsonHeaders }
-        })
-      return json({ error: 'Not found' }, 404)
-    }
+    if (!image) return json({ error: 'Not found' }, 404)
     const headers = {
       'Content-Type': image.type || 'application/octet-stream',
       // A key is never reused for different content.

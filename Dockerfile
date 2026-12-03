@@ -26,7 +26,7 @@ COPY --chown=bun:bun server/index.ts server/migrate.ts ./server/
 COPY --chown=bun:bun src/lib/sentry.ts ./src/lib/
 COPY --chown=bun:bun src/server/db/connection.ts ./src/server/db/
 COPY --chown=bun:bun src/server/image-store.ts ./src/server/
-COPY --chown=bun:bun deploy/healthcheck.ts deploy/verify.ts deploy/database.ts deploy/copy-uploadthing-images.ts ./deploy/
+COPY --chown=bun:bun deploy/healthcheck.ts deploy/verify.ts deploy/database.ts ./deploy/
 USER bun
 EXPOSE 3000
 HEALTHCHECK --interval=15s --timeout=10s --start-period=15s --retries=3 \
