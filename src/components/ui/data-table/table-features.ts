@@ -5,9 +5,17 @@ import {
   createFilteredRowModel,
   createPaginatedRowModel,
   createSortedRowModel,
+  filterFn_equals,
+  filterFn_includesString,
+  filterFn_inNumberRange,
+  filterFn_weakEquals,
   rowPaginationFeature,
   rowSelectionFeature,
   rowSortingFeature,
+  sortFn_alphanumeric,
+  sortFn_basic,
+  sortFn_datetime,
+  sortFn_text,
   tableFeatures
 } from '@tanstack/react-table'
 
@@ -22,7 +30,21 @@ export const dataTableFeatures = tableFeatures({
   coreRowModel: createCoreRowModel(),
   filteredRowModel: createFilteredRowModel(),
   paginatedRowModel: createPaginatedRowModel(),
-  sortedRowModel: createSortedRowModel()
+  sortedRowModel: createSortedRowModel(),
+  // v9 resolves `'auto'` filter and sort functions only from these registries.
+  // They cover the same value types v8 chose automatically for guest columns.
+  filterFns: {
+    includesString: filterFn_includesString,
+    inNumberRange: filterFn_inNumberRange,
+    equals: filterFn_equals,
+    weakEquals: filterFn_weakEquals
+  },
+  sortFns: {
+    alphanumeric: sortFn_alphanumeric,
+    basic: sortFn_basic,
+    datetime: sortFn_datetime,
+    text: sortFn_text
+  }
 })
 
 export type DataTableFeatures = typeof dataTableFeatures
