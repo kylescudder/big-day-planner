@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import postgres from 'postgres'
 import sharp from 'sharp'
 import { sql as query } from 'drizzle-orm'
+import { hashPassword } from 'better-auth/crypto'
 
 import { databaseUrl } from '../src/server/db/connection'
 import { stallHealthQueries } from './postgres-proxy'
@@ -846,6 +847,102 @@ describe('Better Auth', () => {
       ).status
     ).toBe(403)
     expect(fixture.links.length).toBe(1)
+  })
+
+  test('sign-in is refused, without starting a session, for removed or unverified addresses', async () => {
+    const fixture = await authFixture()
+    const { db } = await import('../src/server/db')
+    const { authAccount, authUser } =
+      await import('../src/server/db/auth-schema')
+    const { createBigDayPlannerAuth } =
+      await import('../src/server/auth-factory')
+    const password = 'Disposable Password123!'
+    async function credentialUser(email: string, emailVerified: boolean) {
+      const id = crypto.randomUUID()
+      await db
+        .insert(authUser)
+        .values({ id, name: 'Fixture', email, emailVerified })
+      await db.insert(authAccount).values({
+        id: crypto.randomUUID(),
+        accountId: id,
+        providerId: 'credential',
+        userId: id,
+        password: await hashPassword(password)
+      })
+      return id
+    }
+    const sessionsFor = async (userId: string) =>
+      (await sql`SELECT 1 FROM auth_session WHERE user_id = ${userId}`).length
+    const removed = await credentialUser('former@example.com', true)
+    const unverified = await credentialUser('bride@example.com', false)
+    const groom = await credentialUser('groom@example.com', true)
+
+    // A wrong password still gets the ordinary answer, so the refusal below
+    // reveals nothing to someone who does not hold the credential.
+    expect(
+      (
+        await fixture.request('/sign-in/email', {
+          email: 'former@example.com',
+          password: 'not the right password'
+        })
+      ).status
+    ).toBe(401)
+    // Better Auth refuses unverified passwords itself ("Email not verified");
+    // the session hook is what stops the removed address.
+    for (const [email, userId, message] of [
+      ['former@example.com', removed, 'This account does not have access.'],
+      ['bride@example.com', unverified, 'Email not verified']
+    ] as const) {
+      await sql`DELETE FROM auth_rate_limit`
+      const refused = await fixture.request('/sign-in/email', {
+        email,
+        password
+      })
+      expect(refused.status).toBe(403)
+      expect((await refused.json()).message).toBe(message)
+      expect(mergeCookies(refused)).not.toContain('session_token')
+      expect(await sessionsFor(userId)).toBe(0)
+    }
+
+    // Removing an address revokes sign-in for an account that used to work.
+    await sql`DELETE FROM auth_rate_limit`
+    expect(
+      (
+        await fixture.request('/sign-in/email', {
+          email: 'groom@example.com',
+          password
+        })
+      ).status
+    ).toBe(200)
+    expect(await sessionsFor(groom)).toBe(1)
+    const revokedAuth = createBigDayPlannerAuth(
+      db,
+      {
+        baseURL: authOrigin,
+        secret: authEnv.BETTER_AUTH_SECRET,
+        allowedEmails: ['bride@example.com'],
+        dailyEmailLimit: 40
+      },
+      async () => {}
+    )
+    await sql`DELETE FROM auth_rate_limit`
+    const revoked = await revokedAuth.handler(
+      new Request(authOrigin + '/api/auth/sign-in/email', {
+        method: 'POST',
+        headers: {
+          Origin: authOrigin,
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '203.0.113.251'
+        },
+        body: JSON.stringify({ email: 'groom@example.com', password })
+      })
+    )
+    expect(revoked.status).toBe(403)
+    expect((await revoked.json()).message).toBe(
+      'This account does not have access.'
+    )
+    expect(mergeCookies(revoked)).not.toContain('session_token')
+    expect(await sessionsFor(groom)).toBe(1)
   })
 
   test('magic links are allowlisted, same-site only and single-use', async () => {
