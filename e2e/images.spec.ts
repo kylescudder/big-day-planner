@@ -21,10 +21,18 @@ test('a planner uploads a landing image that guests then see', async ({
   page
 }, info) => {
   let images = await openImages(page)
-  // Each project starts from no landing image.
-  const remove = images.getByRole('button', { name: 'Delete landing image' })
-  if (await remove.isVisible()) {
-    await remove.click()
+  // Each project starts from no landing image. Deleting is fire-and-forget in
+  // the form, so wait for the delete request to finish before reloading;
+  // otherwise the reload can still see the old image and the upload stays
+  // disabled.
+  const existing = images.getByRole('button', { name: 'Delete landing image' })
+  await existing.waitFor({ state: 'visible', timeout: 2000 }).catch(() => {})
+  if (await existing.isVisible()) {
+    const deleted = page.waitForResponse((response) =>
+      response.url().includes('image.delete')
+    )
+    await existing.click()
+    await deleted
     await page.reload()
     images = await openImages(page)
   }
