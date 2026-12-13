@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { createRootRoute } from '@tanstack/react-router'
 import '@/styles/globals.css'
+import { NotFoundPage } from '../views/NotFoundPage'
 import { RootComponent, RootDocument } from '../views/RootLayout'
 
 export const Route = createRootRoute({
@@ -14,5 +15,6 @@ export const Route = createRootRoute({
     links: [{ rel: 'icon', href: '/favicon.ico', sizes: 'any' }]
   }),
   component: RootComponent,
-  shellComponent: RootDocument
+  shellComponent: RootDocument,
+  notFoundComponent: NotFoundPage
 })
