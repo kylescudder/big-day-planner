@@ -12,6 +12,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { trpc } from '@/lib/trpc'
+import { TRPCClientError } from '@trpc/client'
 import { useNavigate } from '@tanstack/react-router'
 import LoadingPage from '@/components/ui/loading/loading-page'
 
@@ -45,10 +46,15 @@ export function GuestKeyScreen({
     let guest: { id: string } | null
     try {
       guest = await trpc.guestByKey.mutate({ guestKey: values.guestKey })
-    } catch {
+    } catch (error) {
+      const tooMany =
+        error instanceof TRPCClientError &&
+        error.data?.code === 'TOO_MANY_REQUESTS'
       form.setError('guestKey', {
         type: 'manual',
-        message: 'sorry, something went wrong. please try again.'
+        message: tooMany
+          ? 'too many wrong codes. please try again later.'
+          : 'sorry, something went wrong. please try again.'
       })
       setLoading(false)
       return

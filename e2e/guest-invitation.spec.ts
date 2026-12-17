@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 import { ensureLandingImage, expect, test } from './fixtures'
 
 // Guests are never signed in.
@@ -57,6 +59,48 @@ test('an unknown code is refused, and the right code then works', async ({
   await code.press('Enter')
   await expect(page).toHaveURL(`/guest/${guest!.id}`)
   await expect(page.getByText('bella', { exact: true })).toBeVisible()
+})
+
+test('after too many wrong codes a guest is asked to try later, even with the right code', async ({
+  page,
+  invitation,
+  db
+}, info) => {
+  const [guest] = await invitation('Gwen')
+  // This test's own client address, as Cloudflare would report it, so the
+  // other tests' guesses don't count towards it.
+  const address = `192.0.2.${info.project.name === 'mobile' ? 61 : 60}`
+  const key = 'address:' + createHash('sha256').update(address).digest('hex')
+  await db`DELETE FROM guest_code_limit WHERE key = ${key}`
+  await page.setExtraHTTPHeaders({ 'cf-connecting-ip': address })
+
+  const guess = (guestKey: string) =>
+    page.request.post('/api/trpc/guestByKey', {
+      headers: { 'cf-connecting-ip': address },
+      data: { json: { guestKey } }
+    })
+  for (let i = 0; i < 9; i++)
+    expect((await guess(`wrong-${i}`)).ok()).toBe(true)
+
+  await page.goto('/')
+  const code = page.getByPlaceholder('enter your unique code')
+  await code.fill('still-wrong')
+  await code.press('Enter')
+  await expect(page.getByText('invalid key. please try again.')).toBeVisible()
+
+  await code.fill(guest!.guestKey)
+  await code.press('Enter')
+  await expect(
+    page.getByText('too many wrong codes. please try again later.')
+  ).toBeVisible()
+  await expect(page).toHaveURL('/')
+  await page.screenshot({ path: info.outputPath('too-many-codes.png') })
+
+  // From another address the same code still opens the invitation.
+  await page.setExtraHTTPHeaders({ 'cf-connecting-ip': '192.0.2.62' })
+  await code.press('Enter')
+  await expect(page).toHaveURL(`/guest/${guest!.id}`)
+  await db`DELETE FROM guest_code_limit WHERE key = ${key}`
 })
 
 test('a party sees its own guests and nobody else’s', async ({

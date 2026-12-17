@@ -44,6 +44,11 @@ import {
   updateTaxis,
   updateTimings
 } from '@/server/repository'
+import { db } from '@/server/db'
+import {
+  refundGuestCodeAttempt,
+  reserveGuestCodeAttempt
+} from '@/server/guest-code-limit'
 import {
   sendMenuChoiceEmail,
   sendRsvpEmails,
@@ -75,8 +80,9 @@ import {
 } from './db/schema'
 
 // userId comes only from the verified Better Auth session
-// (see auth-session.ts), never from request input.
-export type Context = { userId: string | null }
+// (see auth-session.ts), never from request input. clientAddress is the
+// visitor's address as Cloudflare reports it, or null when there is none.
+export type Context = { userId: string | null; clientAddress: string | null }
 
 const t = initTRPC.context<Context>().create({ transformer: superjson })
 
@@ -163,12 +169,23 @@ export const appRouter = t.router({
       guestData: await getGuestAndLinkedGuest(input.id),
       ...(await loadSharedRecords())
     })),
-  /** Resolves a guest's invitation code to the guest page they can open. */
+  /**
+   * Resolves a guest's invitation code to the guest page they can open. Each
+   * client address gets a limited number of wrong codes, so codes can't be
+   * guessed; once they're used up, even a right code waits for the window.
+   */
   guestByKey: publicProcedure
     .input(z.object({ guestKey: z.string().trim().toLowerCase().max(20) }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
+      if (!(await reserveGuestCodeAttempt(db, ctx.clientAddress)))
+        throw new TRPCError({
+          code: 'TOO_MANY_REQUESTS',
+          message: 'Too many wrong codes. Please try again later.'
+        })
       const guests = await getGuestByKey(input.guestKey)
-      return guests?.[0] ? { id: guests[0].id } : null
+      if (!guests?.[0]) return null
+      await refundGuestCodeAttempt(db, ctx.clientAddress)
+      return { id: guests[0].id }
     }),
   rsvp: publicProcedure
     .input(

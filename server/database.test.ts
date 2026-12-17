@@ -122,6 +122,7 @@ describe('migrations', () => {
       'detail',
       'espoused',
       'guest',
+      'guest_code_limit',
       'hotels',
       'image',
       'main',
@@ -133,7 +134,7 @@ describe('migrations', () => {
     ])
     const [journal] =
       await sql`SELECT count(*)::int AS applied FROM drizzle.__drizzle_migrations`
-    expect(journal!.applied).toBe(3)
+    expect(journal!.applied).toBe(4)
   })
 
   test('move a journal left in public by earlier releases, keeping its history', async () => {
@@ -162,12 +163,12 @@ describe('migrations', () => {
     ).toBeNull()
     const [journal] =
       await sql`SELECT count(*)::int AS applied FROM drizzle.__drizzle_migrations`
-    expect(journal!.applied).toBe(3)
+    expect(journal!.applied).toBe(4)
   })
 })
 
 describe('Better Auth migration', () => {
-  test('adds only auth and profile tables and keeps existing wedding data unchanged', async () => {
+  test('adds only auth, profile and code-limit tables and keeps existing wedding data unchanged', async () => {
     // Recreate a database that has only the baseline, as production does now.
     const baseline = await Bun.file(
       new URL('../drizzle/0000_baseline.sql', import.meta.url)
@@ -279,7 +280,10 @@ describe('guest responses', () => {
 
   test('through the API change only the responding guest and email only stored addresses', async () => {
     const { appRouter } = await import('../src/server/trpc')
-    const anonymous = appRouter.createCaller({ userId: null })
+    const anonymous = appRouter.createCaller({
+      userId: null,
+      clientAddress: null
+    })
     const otherId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
     const missingId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
     await sql`INSERT INTO espoused (id, groom, bride, groom_email, bride_email)
@@ -489,8 +493,14 @@ test('health recovers on a new connection while the old socket stays stalled', a
 describe('API procedures', () => {
   test('public pages load, admin procedures need a session, and admin input is validated', async () => {
     const { appRouter } = await import('../src/server/trpc')
-    const anonymous = appRouter.createCaller({ userId: null })
-    const admin = appRouter.createCaller({ userId: 'user_admin' })
+    const anonymous = appRouter.createCaller({
+      userId: null,
+      clientAddress: null
+    })
+    const admin = appRouter.createCaller({
+      userId: 'user_admin',
+      clientAddress: null
+    })
 
     expect((await anonymous.session()).userId).toBeNull()
     expect(Array.isArray((await anonymous.home()).images)).toBe(true)
@@ -578,6 +588,71 @@ describe('API procedures', () => {
     expect(
       (await admin.guestsPage()).data.some((guest) => guest.id === id)
     ).toBe(false)
+  })
+
+  test('guest codes allow a limited number of wrong guesses per address', async () => {
+    const { appRouter } = await import('../src/server/trpc')
+    const { db } = await import('../src/server/db')
+    const { guestCodeAttempts, reserveGuestCodeAttempt } =
+      await import('../src/server/guest-code-limit')
+    await sql`DELETE FROM guest_code_limit`
+    try {
+      const from = (clientAddress: string) =>
+        appRouter.createCaller({ userId: null, clientAddress })
+      const guesser = from('192.0.2.10')
+      const refused = async (call: () => Promise<unknown>) => {
+        try {
+          await call()
+        } catch (error) {
+          return (error as { code?: string }).code
+        }
+        return 'answered'
+      }
+
+      // Right codes are never counted, however many times they're entered.
+      for (let i = 0; i < guestCodeAttempts.max + 2; i++)
+        expect(await guesser.guestByKey({ guestKey: 'testkey' })).toEqual({
+          id: guestId
+        })
+      for (let i = 0; i < guestCodeAttempts.max; i++)
+        expect(await guesser.guestByKey({ guestKey: `wrong${i}` })).toBeNull()
+      // Then this address is refused, even with the right code, until later.
+      expect(
+        await refused(() => guesser.guestByKey({ guestKey: 'wrong' }))
+      ).toBe('TOO_MANY_REQUESTS')
+      expect(
+        await refused(() => guesser.guestByKey({ guestKey: 'testkey' }))
+      ).toBe('TOO_MANY_REQUESTS')
+      // Another address, or no address at all, has its own allowance.
+      expect(
+        await from('192.0.2.11').guestByKey({ guestKey: 'testkey' })
+      ).toEqual({ id: guestId })
+      expect(
+        await appRouter
+          .createCaller({ userId: null, clientAddress: null })
+          .guestByKey({ guestKey: 'testkey' })
+      ).toEqual({ id: guestId })
+      // Parallel guesses can't overrun the limit.
+      const parallel = from('192.0.2.12')
+      const answers = await Promise.all(
+        Array.from({ length: guestCodeAttempts.max + 5 }, (_, i) =>
+          refused(() => parallel.guestByKey({ guestKey: `burst${i}` }))
+        )
+      )
+      expect(answers.filter((answer) => answer === 'answered')).toHaveLength(
+        guestCodeAttempts.max
+      )
+      // Only a hash of the address is stored, never the address.
+      const rows = await sql`SELECT key, count FROM guest_code_limit`
+      expect(rows.some(({ key }) => key.includes('192.0.2'))).toBe(false)
+      // A new window starts once the old one has passed.
+      const later = new Date(
+        Date.now() + guestCodeAttempts.seconds * 1000 + 1000
+      )
+      expect(await reserveGuestCodeAttempt(db, '192.0.2.10', later)).toBe(true)
+    } finally {
+      await sql`DELETE FROM guest_code_limit`
+    }
   })
 })
 
@@ -1126,6 +1201,31 @@ describe('Better Auth', () => {
       ['/passkey/generate-authenticate-options', 'GET']
     ] as const)
       expect((await call(path, method)).status).not.toBe(404)
+  })
+
+  test("the API takes the client address from Cloudflare's header", async () => {
+    const { trpcHandler } = await import('../src/server/trpc-handler')
+    const { guestCodeAttempts } = await import('../src/server/guest-code-limit')
+    await sql`DELETE FROM guest_code_limit`
+    try {
+      const guess = (address: string) =>
+        trpcHandler(
+          new Request(authOrigin + '/api/trpc/guestByKey', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'cf-connecting-ip': address
+            },
+            body: JSON.stringify({ json: { guestKey: 'nobody' } })
+          })
+        )
+      for (let i = 0; i < guestCodeAttempts.max; i++)
+        expect((await guess('198.51.100.7')).status).toBe(200)
+      expect((await guess('198.51.100.7')).status).toBe(429)
+      expect((await guess('198.51.100.8')).status).toBe(200)
+    } finally {
+      await sql`DELETE FROM guest_code_limit`
+    }
   })
 
   test('an expired session no longer opens planner data', async () => {

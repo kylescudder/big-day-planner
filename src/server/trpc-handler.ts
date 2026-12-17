@@ -24,7 +24,10 @@ export function trpcHandler(request: Request) {
     req: request,
     router: appRouter,
     createContext: async () => ({
-      userId: await sessionUserId(request.headers)
+      userId: await sessionUserId(request.headers),
+      // Only Cloudflare's tunnel reaches the origin, and Cloudflare replaces
+      // this header, so a client can't choose its own address (as for auth).
+      clientAddress: request.headers.get('cf-connecting-ip')
     })
   })
 }
