@@ -20,6 +20,12 @@ import { useState } from 'react'
 import { FieldValues, useForm } from 'react-hook-form'
 import { Textarea } from '@/components/ui/textarea'
 import LoadingPage from '@/components/ui/loading/loading-page'
+import { SAVE_FAILED, SaveError } from './save-error'
+
+// Form fields are named by each guest's position in the whole party, so
+// guests who are not coming keep their place and are skipped.
+const attending = (guest: Pick<Guest, 'rsvp' | 'rsvpAnswer'>) =>
+  guest.rsvp === true && guest.rsvpAnswer === true
 
 export function MenuForm(props: {
   guestData: Guest[]
@@ -49,12 +55,16 @@ export function MenuForm(props: {
 
   async function onSubmit(guests: Guest[]) {
     setLoading(true)
-    for (const [_, value] of Object.entries(guests)) {
-      const guest = {
-        ...value,
-        updatedAt: new Date()
+    try {
+      for (const [_, value] of Object.entries(guests)) {
+        // Only guests who are coming choose a meal.
+        if (!attending(value)) continue
+        await trpc.menuChoice.mutate(value)
       }
-      await trpc.menuChoice.mutate(guest)
+    } catch {
+      form.setError('root', { message: SAVE_FAILED })
+      setLoading(false)
+      return
     }
     setAllMenuChosen(true)
     setLoading(false)
@@ -69,12 +79,9 @@ export function MenuForm(props: {
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)}>
             <div className='grid gap-4'>
-              {props.guestData
-                .filter(
-                  (guest) => guest.rsvpAnswer === true && guest.rsvp === true
-                )
-                .map((guest, index) => (
-                  <div key={index} className='pt-4 text-lg'>
+              {props.guestData.map((guest, index) =>
+                !attending(guest) ? null : (
+                  <div key={guest.id} className='pt-4 text-lg'>
                     <p className='text-lg'>{guest.forename.toLowerCase()}</p>
                     {props.starters.length > 0 && (
                       <article className='pt-4'>
@@ -228,7 +235,9 @@ export function MenuForm(props: {
                       )}
                     />
                   </div>
-                ))}
+                )
+              )}
+              <SaveError message={form.formState.errors.root?.message} />
               <Button
                 type='submit'
                 size='xs'
