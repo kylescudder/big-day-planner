@@ -83,3 +83,47 @@ test('an invitation link that matches no guest returns to the code screen', asyn
     await expect(page.getByPlaceholder('enter your unique code')).toBeVisible()
   }
 })
+
+test('a failed code lookup says so and can be tried again', async ({
+  page,
+  invitation
+}) => {
+  const [guest] = await invitation('Tess')
+  await page.goto('/')
+  // The connection drops once: the browser's request never reaches the app.
+  await page.route(
+    '**/api/trpc/guestByKey**',
+    (route) => route.abort('connectionfailed'),
+    { times: 1 }
+  )
+  const code = page.getByPlaceholder('enter your unique code')
+  await code.fill(guest!.guestKey)
+  await code.press('Enter')
+  await expect(
+    page.getByText('sorry, something went wrong. please try again.')
+  ).toBeVisible()
+  await expect(page).toHaveURL('/')
+
+  await code.press('Enter')
+  await expect(page).toHaveURL(`/guest/${guest!.id}`)
+})
+
+test('guests can enter their code before a landing image is set', async ({
+  page,
+  invitation,
+  db
+}) => {
+  const [guest] = await invitation('Uma')
+  // Set the landing image aside for this test and put it back afterwards.
+  const removed = await db`DELETE FROM image WHERE type = 'landing'
+    RETURNING id, type, key`
+  try {
+    await page.goto('/')
+    const code = page.getByPlaceholder('enter your unique code')
+    await code.fill(guest!.guestKey)
+    await code.press('Enter')
+    await expect(page).toHaveURL(`/guest/${guest!.id}`)
+  } finally {
+    for (const row of removed) await db`INSERT INTO image ${db(row)}`
+  }
+})
