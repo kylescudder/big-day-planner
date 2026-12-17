@@ -7,19 +7,27 @@
 //    and the Playwright child.
 // 3. Starts the local Garage image store (./start-storage.sh, needs Docker)
 //    unless S3_ENDPOINT is already set, with a bucket used only by e2e runs.
-// 4. Builds the app, then runs Playwright. playwright.config.ts starts the
+// 4. Seeds the wedding the guest journeys use (e2e/wedding.ts) and starts a
+//    loopback stand-in for the Resend API (e2e/mail-fixture.ts), so guest
+//    notification emails are recorded in state/e2e/outbox.jsonl, never sent.
+// 5. Builds the app, then runs Playwright. playwright.config.ts starts the
 //    production server against the throwaway database on a free port.
-// 5. Stops the cluster (and a Garage it started) even on failure.
+// 6. For a full run, fails unless every test ran and passed
+//    (e2e/verify-results.ts).
+// 7. Stops the cluster (and a Garage it started) even on failure.
 //
 // No production data, accounts or secrets are used.
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { hashPassword } from 'better-auth/crypto'
 import postgres from 'postgres'
+import { startMailFixture } from './mail-fixture'
+import { verifyResults } from './verify-results'
+import { seedWedding } from './wedding'
 
 // Per-repository settings.
 const DATABASE_NAME = 'big_day_planner_e2e'
@@ -150,6 +158,7 @@ async function seedUsers(databaseUrl: string) {
       await sql`INSERT INTO auth_account (id, account_id, provider_id, user_id, password)
         VALUES (${randomUUID()}, ${userId}, 'credential', ${userId}, ${await hashPassword(password)})`
     }
+    await seedWedding(sql)
   } finally {
     await sql.end()
   }
@@ -203,6 +212,10 @@ try {
   run(MIGRATE, { ...process.env, DATABASE_URL: databaseUrl })
   const { user, outsider } = await seedUsers(databaseUrl)
   const storage = await imageStorage()
+  await mkdir('state/e2e', { recursive: true })
+  const outbox = 'state/e2e/outbox.jsonl'
+  const mail = await startMailFixture(outbox)
+  cleanup.push(mail.close)
   if (process.env.E2E_SKIP_BUILD !== '1') run(BUILD)
 
   const port = await freePort()
@@ -222,8 +235,10 @@ try {
         E2E_PASSWORD: user.password,
         E2E_OUTSIDER_USERNAME: outsider.email,
         E2E_OUTSIDER_PASSWORD: outsider.password,
+        E2E_OUTBOX: outbox,
         // Production server settings for the throwaway environment. Email is
-        // never sent: the seeded user signs in with a password.
+        // never sent: the seeded user signs in with a password, and guest
+        // emails go to the loopback Resend stand-in.
         NODE_ENV: 'test',
         PORT: String(port),
         DATABASE_URL: databaseUrl,
@@ -233,16 +248,23 @@ try {
         BREVO_API_KEY: 'e2e-unused',
         AUTH_EMAIL_FROM: 'e2e@example.test',
         RESEND_API_KEY: 're_e2e_unused',
+        RESEND_BASE_URL: mail.url,
         EMAIL_FROM_ADDRESS: 'e2e@example.test',
         SONG_REQUEST_EMAIL: 'e2e@example.test',
-        AUTH_ALLOWED_EMAILS: user.email,
-        ADMIN_EMAILS: user.email
+        AUTH_ALLOWED_EMAILS: user.email
       }
     }
   )
   exitCode = await new Promise<number>((resolve) =>
     child.on('exit', (code) => resolve(code ?? 1))
   )
+  if (exitCode === 0 && process.argv.length === 2) {
+    const problems = verifyResults('state/e2e/results.json')
+    if (problems.length) {
+      console.error(`Incomplete e2e run: ${problems.join(', ')}.`)
+      exitCode = 1
+    }
+  }
 } catch (error) {
   console.error(error instanceof Error ? error.message : error)
 } finally {

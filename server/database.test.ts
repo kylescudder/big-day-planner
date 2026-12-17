@@ -12,6 +12,30 @@ import { stallHealthQueries } from './postgres-proxy'
 
 const testUrl = process.env.TEST_DATABASE_URL
 if (!testUrl) throw new Error('TEST_DATABASE_URL is required')
+// The image storage tests need a real Garage: ./start-storage.sh, then
+// TEST_S3_ENDPOINT=http://127.0.0.1:3900. Required, so they never silently
+// drop out of a run.
+if (!process.env.TEST_S3_ENDPOINT)
+  throw new Error('TEST_S3_ENDPOINT is required (run ./start-storage.sh)')
+
+// Guest emails go to a loopback stand-in for the Resend API, never the real
+// one. The Resend client reads RESEND_BASE_URL when it is first imported.
+const sentMail: { to: string[]; subject: string }[] = []
+const mailServer = Bun.serve({
+  hostname: '127.0.0.1',
+  port: 0,
+  async fetch(request) {
+    const body = (await request.json()) as {
+      to: string | string[]
+      subject: string
+    }
+    sentMail.push({ to: [body.to].flat(), subject: body.subject })
+    return Response.json({ id: crypto.randomUUID() })
+  }
+})
+process.env.RESEND_BASE_URL = mailServer.url.origin
+process.env.RESEND_API_KEY = 're_test_loopback'
+process.env.EMAIL_FROM_ADDRESS = 'rsvp@example.com'
 
 // The repository reads its connection from the environment on import.
 const healthProxy = await stallHealthQueries(
@@ -76,6 +100,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await sql.end()
   await healthProxy.close()
+  await mailServer.stop(true)
 })
 
 describe('migrations', () => {
@@ -250,6 +275,70 @@ describe('guest responses', () => {
     expect(party.map(({ id }) => id).sort()).toEqual([guestId, partnerId])
     expect((await repository.getGuestByKey('testkey'))?.[0]?.id).toBe(guestId)
     expect(await repository.getGuestByKey('missing')).toBeNull()
+  })
+
+  test('through the API change only the responding guest and email only stored addresses', async () => {
+    const { appRouter } = await import('../src/server/trpc')
+    const anonymous = appRouter.createCaller({ userId: null })
+    const otherId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    const missingId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+    await sql`INSERT INTO espoused (id, groom, bride, groom_email, bride_email)
+      VALUES ('33333333-3333-4333-8333-333333333333', 'Groom', 'Bride', 'groom@example.com', 'bride@example.com')`
+    await sql`
+      INSERT INTO guest (id, forename, surname, email, phone, address1, song, artist, "guestKey")
+      VALUES (${otherId}, 'Other', 'Party', 'other@example.com', '0', '2 Road', '', '', 'otherkey')
+    `
+    try {
+      const [other] = await sql`SELECT * FROM guest WHERE id = ${otherId}`
+      sentMail.length = 0
+
+      // The browser sends the whole guest; only the answer may change.
+      await anonymous.rsvp({
+        id: guestId,
+        rsvpAnswer: false,
+        email: 'someone-else@example.net',
+        guestKey: 'changed'
+      } as never)
+      expect(
+        (
+          await sql`SELECT email, "guestKey", rsvp, rsvp_answer FROM guest WHERE id = ${guestId}`
+        )[0]
+      ).toEqual({
+        email: 'guest@example.com',
+        guestKey: 'testkey',
+        rsvp: true,
+        rsvp_answer: false
+      })
+      expect((await sql`SELECT * FROM guest WHERE id = ${otherId}`)[0]).toEqual(
+        other
+      )
+
+      // The couple and the guest are emailed at their stored addresses.
+      const deadline = Date.now() + 5000
+      while (sentMail.length < 2 && Date.now() < deadline) await Bun.sleep(50)
+      expect(sentMail.flatMap(({ to }) => to).sort()).toEqual([
+        'bride@example.com',
+        'groom@example.com',
+        'guest@example.com'
+      ])
+
+      // An unknown guest is refused and nothing is created for it.
+      await expect(
+        anonymous.rsvp({ id: missingId, rsvpAnswer: true })
+      ).rejects.toThrow('Guest not found')
+      expect(
+        (
+          await sql`SELECT count(*)::int AS n FROM guest WHERE id = ${missingId}`
+        )[0]!.n
+      ).toBe(0)
+      // Invitation codes are at most 20 characters.
+      await expect(
+        anonymous.guestByKey({ guestKey: 'x'.repeat(21) })
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    } finally {
+      await sql`DELETE FROM guest WHERE id = ${otherId}`
+      await sql`DELETE FROM espoused`
+    }
   })
 })
 
@@ -1039,6 +1128,22 @@ describe('Better Auth', () => {
       expect((await call(path, method)).status).not.toBe(404)
   })
 
+  test('an expired session no longer opens planner data', async () => {
+    const fixture = await authFixture()
+    const { cookie, user } = await signIn(fixture)
+    const { trpcHandler } = await import('../src/server/trpc-handler')
+    const guestsPage = () =>
+      trpcHandler(
+        new Request(authOrigin + '/api/trpc/guestsPage', {
+          headers: { Cookie: cookie }
+        })
+      )
+    expect((await guestsPage()).status).toBe(200)
+    await sql`UPDATE auth_session SET expires_at = now() - interval '1 minute'
+      WHERE user_id = ${user.id}`
+    expect((await guestsPage()).status).toBe(401)
+  })
+
   test('admin data, uploads and passkeys need a verified allowlisted session; guest pages stay public', async () => {
     const fixture = await authFixture()
     const { cookie, user } = await signIn(fixture)
@@ -1466,9 +1571,9 @@ describe('Better Auth', () => {
   })
 })
 
-// Runs against a real Garage when TEST_S3_ENDPOINT is set (CI starts one with
-// ./start-storage.sh); the handler tests above use an in-memory bucket.
-describe.skipIf(!process.env.TEST_S3_ENDPOINT)('image storage (Garage)', () => {
+// Runs against a real Garage (CI starts one with ./start-storage.sh); the
+// handler tests above use an in-memory bucket.
+describe('image storage (Garage)', () => {
   beforeAll(() => {
     process.env.S3_ENDPOINT = process.env.TEST_S3_ENDPOINT
     process.env.S3_REGION = 'garage'

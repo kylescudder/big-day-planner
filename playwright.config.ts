@@ -11,12 +11,14 @@ export default defineConfig({
   testDir: './e2e',
   workers: 1,
   fullyParallel: false,
+  // A committed `.only` fails CI, and a failure is never retried into a pass.
+  forbidOnly: !!process.env.CI,
+  retries: 0,
   reporter: [
     ['list'],
     ['html', { outputFolder: 'state/e2e/playwright-report', open: 'never' }],
-    ...(evidence
-      ? ([['json', { outputFile: 'state/e2e/results.json' }]] as const)
-      : [])
+    // e2e/verify-results.ts reads these counts after every full run.
+    ['json', { outputFile: 'state/e2e/results.json' }]
   ],
   outputDir: 'state/e2e/test-results',
   use: {

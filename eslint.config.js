@@ -52,5 +52,26 @@ export default tseslint.config(
     // Registry components intentionally co-export form hooks and style variants.
     files: ['src/components/auth/**/*.tsx', 'src/components/ui/**/*.tsx'],
     rules: { 'react-refresh/only-export-components': 'off' }
+  },
+  {
+    // Playwright fixtures take an empty `{}` and hand values over with `use`,
+    // which is not React's hook.
+    files: ['e2e/**/*.ts'],
+    rules: { 'no-empty-pattern': 'off', 'react-hooks/rules-of-hooks': 'off' }
+  },
+  {
+    // A focused, skipped or placeholder test silently shrinks the suite.
+    files: ['e2e/**/*.ts', '**/*.test.{ts,tsx,mjs}'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            'MemberExpression[property.name=/^(only|skip|todo|fixme|skipIf|todoIf)$/]',
+          message:
+            'Tests must run: remove .only/.skip/.todo/.fixme, or fix the test.'
+        }
+      ]
+    }
   }
 )
