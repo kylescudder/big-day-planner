@@ -9,7 +9,6 @@ export function HomePage() {
   const backgroundImage = images.find(
     (image) => image.type == ImageType.LANDING
   )
-  if (backgroundImage == undefined) return null
-
+  // Guests can always enter their code, even before a landing image is set.
   return <GuestKeyScreen backgroundImage={backgroundImage} />
 }
