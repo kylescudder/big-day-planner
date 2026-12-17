@@ -267,12 +267,16 @@ test('when one guest in a party declines, the other’s meal is saved to them', 
     puddingId: null
   })
   // Only the guest who is coming is reported as choosing a meal.
+  // The app spaces emails 500ms apart (Resend's rate limit), so earlier
+  // tests' messages can still be queued ahead of these.
   await expect
-    .poll(() =>
-      sentEmails()
-        .map(({ subject }) => subject)
-        // The email queue is shared, so keep only this party's messages.
-        .filter((subject) => /^(Nina|Omar) .*menu choice!$/.test(subject))
+    .poll(
+      () =>
+        sentEmails()
+          .map(({ subject }) => subject)
+          // The email queue is shared, so keep only this party's messages.
+          .filter((subject) => /^(Nina|Omar) .*menu choice!$/.test(subject)),
+      { timeout: 20_000 }
     )
     .toEqual(['Omar has submitted their menu choice!'])
 })
