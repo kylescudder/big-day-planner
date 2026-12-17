@@ -271,7 +271,8 @@ test('when one guest in a party declines, the other’s meal is saved to them', 
     .poll(() =>
       sentEmails()
         .map(({ subject }) => subject)
-        .filter((subject) => subject.endsWith('menu choice!'))
+        // The email queue is shared, so keep only this party's messages.
+        .filter((subject) => /^(Nina|Omar) .*menu choice!$/.test(subject))
     )
     .toEqual(['Omar has submitted their menu choice!'])
 })
