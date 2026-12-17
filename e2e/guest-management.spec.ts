@@ -93,3 +93,31 @@ test('a deleted guest leaves the list and their code stops working', async ({
     await visitor.close()
   }
 })
+
+test('the edit form is titled for editing and its save button can be reached', async ({
+  page,
+  invitation
+}) => {
+  const [guest] = await invitation('Rory')
+  await openGuest(page, guest!)
+  await page.getByRole('menuitem', { name: 'Edit guest' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Edit Guest' })
+  await expect(dialog).toBeVisible()
+  await dialog
+    .getByLabel('Surname', { exact: true })
+    .fill(`${guest!.surname}-x`)
+  const save = dialog.getByRole('button', { name: /save changes/i })
+  await save.scrollIntoViewIfNeeded()
+  await expect(save).toBeInViewport()
+  const updated = page.waitForResponse(
+    (response) =>
+      response.url().includes('/api/trpc/guest.update') &&
+      response.request().method() === 'POST'
+  )
+  await save.click()
+  expect((await updated).ok()).toBe(true)
+  await expect(dialog).toBeHidden()
+  await expect(
+    page.getByText(`Rory ${guest!.surname}-x`, { exact: true })
+  ).toBeVisible()
+})

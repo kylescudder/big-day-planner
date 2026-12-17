@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 
 // The full suite runs at least this many tests (both projects). Raise it when
 // tests are added; lower it only when a test is deliberately removed.
-export const MINIMUM_TESTS = 40
+export const MINIMUM_TESTS = 50
 
 type Stats = {
   expected: number
