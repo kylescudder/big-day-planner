@@ -20,9 +20,13 @@ const createClient = createIsomorphicFn()
         unstable_localLink({
           router: appRouter,
           transformer: superjson,
-          createContext: async () => ({
-            userId: await sessionUserId(new Headers(getRequestHeaders()))
-          })
+          createContext: async () => {
+            const headers = new Headers(getRequestHeaders())
+            return {
+              userId: await sessionUserId(headers),
+              clientAddress: headers.get('cf-connecting-ip')
+            }
+          }
         })
       ]
     })
