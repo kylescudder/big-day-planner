@@ -84,17 +84,20 @@ test('a guest accepts, chooses a menu and requests a song, and it all survives a
   })
 
   // The couple hear about each response, and the guest is thanked, at the
-  // addresses stored for them.
+  // addresses stored for them. The app spaces emails 500ms apart (Resend's
+  // rate limit), so earlier tests' messages can still be queued ahead.
   await expect
-    .poll(() =>
-      sentEmails()
-        // The email queue is shared, so keep only this guest's messages.
-        .filter(
-          ({ to, subject }) =>
-            subject.startsWith('Fiona ') || to.includes(guest!.email)
-        )
-        .map(({ to, subject }) => `${subject} → ${[...to].sort().join(',')}`)
-        .sort()
+    .poll(
+      () =>
+        sentEmails()
+          // The email queue is shared, so keep only this guest's messages.
+          .filter(
+            ({ to, subject }) =>
+              subject.startsWith('Fiona ') || to.includes(guest!.email)
+          )
+          .map(({ to, subject }) => `${subject} → ${[...to].sort().join(',')}`)
+          .sort(),
+      { timeout: 20_000 }
     )
     .toEqual(
       [
