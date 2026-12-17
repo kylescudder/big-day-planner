@@ -20,7 +20,7 @@ import {
   DrawerTrigger
 } from '@/components/ui/drawer'
 import { useMediaQuery } from '@/hooks/use-media-query'
-import { Main, Pudding, Starter, starters } from '@/server/db/schema'
+import { Main, Pudding, Starter } from '@/server/db/schema'
 import { trpc } from '@/lib/trpc'
 import { UtensilsIcon } from 'lucide-react'
 import { useState } from 'react'
