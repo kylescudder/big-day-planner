@@ -11,6 +11,7 @@ import { Espoused, type Guest } from '@/server/db/schema'
 import { trpc } from '@/lib/trpc'
 import { useState } from 'react'
 import { useForm, type FieldValues } from 'react-hook-form'
+import { SAVE_FAILED, SaveError } from './save-error'
 
 export function SongRequestForm(props: { guest: Guest; espoused: Espoused }) {
   const [song, setSong] = useState<string>(props.guest.song)
@@ -26,7 +27,12 @@ export function SongRequestForm(props: { guest: Guest; espoused: Espoused }) {
       ...values,
       updatedAt: new Date()
     }
-    await trpc.songChoice.mutate(guest)
+    try {
+      await trpc.songChoice.mutate(guest)
+    } catch {
+      form.setError('root', { message: SAVE_FAILED })
+      return
+    }
     setSong(guest.song)
   }
 
@@ -81,6 +87,7 @@ export function SongRequestForm(props: { guest: Guest; espoused: Espoused }) {
               </FormItem>
             )}
           />
+          <SaveError message={form.formState.errors.root?.message} />
           <Button
             type='submit'
             size='xs'

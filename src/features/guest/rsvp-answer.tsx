@@ -14,6 +14,7 @@ import { useForm } from 'react-hook-form'
 import { trpc } from '@/lib/trpc'
 import { format } from 'date-fns'
 import LoadingPage from '@/components/ui/loading/loading-page'
+import { SAVE_FAILED, SaveError } from './save-error'
 
 export function RSVPAnswer(props: {
   guestData: Guest[]
@@ -39,19 +40,26 @@ export function RSVPAnswer(props: {
 
     const updatedGuests: Guest[] = []
 
-    for (const [_, value] of Object.entries(guests)) {
-      const guest = {
-        ...value,
-        rsvp: true,
-        rsvpAnswer:
-          typeof value.rsvpAnswer === 'string'
-            ? value.rsvpAnswer === 'true'
-            : Boolean(value.rsvpAnswer),
-        updatedAt: new Date()
-      }
+    try {
+      for (const [_, value] of Object.entries(guests)) {
+        const guest = {
+          ...value,
+          rsvp: true,
+          rsvpAnswer:
+            typeof value.rsvpAnswer === 'string'
+              ? value.rsvpAnswer === 'true'
+              : Boolean(value.rsvpAnswer),
+          updatedAt: new Date()
+        }
 
-      await trpc.rsvp.mutate(guest)
-      updatedGuests.push(guest)
+        await trpc.rsvp.mutate(guest)
+        updatedGuests.push(guest)
+      }
+    } catch {
+      // Answers already saved are saved again on the next try.
+      form.setError('root', { message: SAVE_FAILED })
+      setLoading(false)
+      return
     }
 
     props.onRsvpAnswer(updatedGuests)
@@ -77,6 +85,14 @@ export function RSVPAnswer(props: {
                   <FormField
                     control={form.control}
                     name={`${index}.rsvpAnswer`}
+                    rules={{
+                      // The radios give 'true' or 'false'; a stored answer
+                      // from before does not count as choosing one now.
+                      validate: (answer: unknown) =>
+                        answer === 'true' ||
+                        answer === 'false' ||
+                        'please choose an answer'
+                    }}
                     render={({ field }) => (
                       <FormItem className='space-y-3'>
                         <FormControl>
@@ -115,6 +131,7 @@ export function RSVPAnswer(props: {
                 </div>
               ))}
             </div>
+            <SaveError message={form.formState.errors.root?.message} />
             <div className='flex items-center justify-between py-10'>
               {props.details.rsvpDeadlineDateTime ? (
                 <p className='text-xs'>
