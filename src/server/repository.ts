@@ -25,6 +25,8 @@ import {
 } from './db/schema'
 import { eq } from 'drizzle-orm'
 import { env } from '@/env'
+import { isImageKey } from './image-handler'
+import { imageStore } from './image-store'
 import { type AddressData, type Suggestions } from '@/types/address'
 
 export async function getGuests(): Promise<Guest[]> {
@@ -318,25 +320,55 @@ export const getImages = async (): Promise<Images[] | null> => {
   return result
 }
 
+// One image per type: saving a type replaces whatever was stored for it. This
+// does not rely on a unique constraint on type, which the migrations never had.
 export async function updateImage(imageData: Images) {
-  try {
-    await db
-      .insert(images)
-      .values(imageData)
-      .onConflictDoUpdate({
-        target: [images.type],
-        set: {
-          type: imageData.type,
-          key: imageData.key
-        }
-      })
-  } catch (e) {
-    console.error(e)
-  }
+  const replaced = await db.transaction(async (tx) => {
+    const existing = await tx
+      .select({ key: images.key })
+      .from(images)
+      .where(eq(images.type, imageData.type))
+    if (existing.some(({ key }) => key === imageData.key)) return []
+    await tx.delete(images).where(eq(images.type, imageData.type))
+    await tx.insert(images).values({
+      id: imageData.id,
+      type: imageData.type,
+      key: imageData.key
+    })
+    return existing.map(({ key }) => key)
+  })
+  for (const key of replaced) await removeUnusedImage(key)
 }
 
 export async function deleteImages(image: Images) {
-  await db.delete(images).where(eq(images.id, image.id))
+  const deleted = await db
+    .delete(images)
+    .where(eq(images.id, image.id))
+    .returning({ key: images.key })
+  for (const { key } of deleted) await removeUnusedImage(key)
+}
+
+/**
+ * Deletes a stored image once no image or timing row uses it. A failure only
+ * leaves an unused object behind, so it never fails the planner's change.
+ */
+export async function removeUnusedImage(key: string | null | undefined) {
+  if (!isImageKey(key)) return
+  try {
+    const [image] = await db
+      .select({ id: images.id })
+      .from(images)
+      .where(eq(images.key, key))
+      .limit(1)
+    const [timing] = await db
+      .select({ id: timings.id })
+      .from(timings)
+      .where(eq(timings.imageUrl, key))
+      .limit(1)
+    if (!image && !timing) await imageStore().delete(key)
+  } catch (e) {
+    console.error('Unused image could not be removed', e)
+  }
 }
 
 export const getTimings = async (): Promise<Timing[] | null> => {
@@ -361,7 +393,11 @@ export async function updateTimings(timingData: Timing) {
 }
 
 export async function deleteTimings(timing: Timing) {
-  await db.delete(timings).where(eq(timings.id, timing.id))
+  const deleted = await db
+    .delete(timings)
+    .where(eq(timings.id, timing.id))
+    .returning({ key: timings.imageUrl })
+  for (const { key } of deleted) await removeUnusedImage(key)
 }
 
 export const getTaxis = async (): Promise<Taxi[] | null> => {

@@ -126,8 +126,11 @@ export function EditTaxis(props: { taxis: Taxi[]; onTaxisSave: () => void }) {
     return (
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogTrigger asChild>
-          <Button variant='outline' className='mx-2'>
-            <CarIcon className='mr-2 h-4 w-4' />
+          <Button
+            variant='outline'
+            className='h-11 w-full justify-start gap-2 px-3'
+          >
+            <CarIcon className='h-4 w-4 shrink-0' />
             Edit Taxis
           </Button>
         </DialogTrigger>
@@ -146,8 +149,11 @@ export function EditTaxis(props: { taxis: Taxi[]; onTaxisSave: () => void }) {
   return (
     <Drawer open={open} onOpenChange={setOpen}>
       <DrawerTrigger asChild>
-        <Button variant='outline' className='mx-2'>
-          <CarIcon className='mr-2 h-4 w-4' />
+        <Button
+          variant='outline'
+          className='h-11 w-full justify-start gap-2 px-3'
+        >
+          <CarIcon className='h-4 w-4 shrink-0' />
           Edit Taxis
         </Button>
       </DrawerTrigger>

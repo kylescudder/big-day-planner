@@ -11,10 +11,8 @@ import {
 } from '@/components/ui/dialog'
 import {
   Drawer,
-  DrawerClose,
   DrawerContent,
   DrawerDescription,
-  DrawerFooter,
   DrawerHeader,
   DrawerTitle,
   DrawerTrigger
@@ -123,8 +121,11 @@ export function EditColours(props: {
     return (
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogTrigger asChild>
-          <Button variant='outline' className='mx-2'>
-            <PaletteIcon className='mr-2 h-4 w-4' />
+          <Button
+            variant='outline'
+            className='h-11 w-full justify-start gap-2 px-3'
+          >
+            <PaletteIcon className='h-4 w-4 shrink-0' />
             Edit Colours
           </Button>
         </DialogTrigger>
@@ -145,8 +146,11 @@ export function EditColours(props: {
   return (
     <Drawer open={open} onOpenChange={setOpen}>
       <DrawerTrigger asChild>
-        <Button variant='outline' className='mx-2'>
-          <PaletteIcon className='mr-2 h-4 w-4' />
+        <Button
+          variant='outline'
+          className='h-11 w-full justify-start gap-2 px-3'
+        >
+          <PaletteIcon className='h-4 w-4 shrink-0' />
           Edit Colours
         </Button>
       </DrawerTrigger>

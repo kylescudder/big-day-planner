@@ -16,7 +16,7 @@ function mockFetch(response: () => Response) {
   return calls
 }
 
-test('the profile photo is enabled and uploads to the private endpoint, not UploadThing', async () => {
+test('the profile photo is enabled and uploads to the private profile endpoint', async () => {
   expect(profileAvatar.enabled).toBe(true)
   const calls = mockFetch(() =>
     Response.json({ image: '/api/profile/avatar?v=next' })

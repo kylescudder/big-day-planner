@@ -14,10 +14,11 @@ import { Route as GuestsRouteImport } from './routes/guests'
 import { Route as HealthzRouteImport } from './routes/healthz'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as SignInRouteImport } from './routes/sign-in'
-import { Route as ApiUploadthingRouteImport } from './routes/api/uploadthing'
+import { Route as ApiImagesRouteImport } from './routes/api/images'
 import { Route as AuthPathRouteImport } from './routes/auth.$path'
 import { Route as GuestIdRouteImport } from './routes/guest.$id'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth.$'
+import { Route as ApiImagesKeyRouteImport } from './routes/api/images.$key'
 import { Route as ApiProfileAvatarRouteImport } from './routes/api/profile.avatar'
 import { Route as ApiTrpcSplatRouteImport } from './routes/api/trpc.$'
 
@@ -46,9 +47,9 @@ const SignInRoute = SignInRouteImport.update({
   path: '/sign-in',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiUploadthingRoute = ApiUploadthingRouteImport.update({
-  id: '/api/uploadthing',
-  path: '/api/uploadthing',
+const ApiImagesRoute = ApiImagesRouteImport.update({
+  id: '/api/images',
+  path: '/api/images',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthPathRoute = AuthPathRouteImport.update({
@@ -65,6 +66,11 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
+} as any)
+const ApiImagesKeyRoute = ApiImagesKeyRouteImport.update({
+  id: '/$key',
+  path: '/$key',
+  getParentRoute: () => ApiImagesRoute,
 } as any)
 const ApiProfileAvatarRoute = ApiProfileAvatarRouteImport.update({
   id: '/api/profile/avatar',
@@ -83,10 +89,11 @@ export interface FileRoutesByFullPath {
   '/healthz': typeof HealthzRoute
   '/profile': typeof ProfileRoute
   '/sign-in': typeof SignInRoute
-  '/api/uploadthing': typeof ApiUploadthingRoute
+  '/api/images': typeof ApiImagesRouteWithChildren
   '/auth/$path': typeof AuthPathRoute
   '/guest/$id': typeof GuestIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/images/$key': typeof ApiImagesKeyRoute
   '/api/profile/avatar': typeof ApiProfileAvatarRoute
   '/api/trpc/$': typeof ApiTrpcSplatRoute
 }
@@ -96,10 +103,11 @@ export interface FileRoutesByTo {
   '/healthz': typeof HealthzRoute
   '/profile': typeof ProfileRoute
   '/sign-in': typeof SignInRoute
-  '/api/uploadthing': typeof ApiUploadthingRoute
+  '/api/images': typeof ApiImagesRouteWithChildren
   '/auth/$path': typeof AuthPathRoute
   '/guest/$id': typeof GuestIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/images/$key': typeof ApiImagesKeyRoute
   '/api/profile/avatar': typeof ApiProfileAvatarRoute
   '/api/trpc/$': typeof ApiTrpcSplatRoute
 }
@@ -110,10 +118,11 @@ export interface FileRoutesById {
   '/healthz': typeof HealthzRoute
   '/profile': typeof ProfileRoute
   '/sign-in': typeof SignInRoute
-  '/api/uploadthing': typeof ApiUploadthingRoute
+  '/api/images': typeof ApiImagesRouteWithChildren
   '/auth/$path': typeof AuthPathRoute
   '/guest/$id': typeof GuestIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/images/$key': typeof ApiImagesKeyRoute
   '/api/profile/avatar': typeof ApiProfileAvatarRoute
   '/api/trpc/$': typeof ApiTrpcSplatRoute
 }
@@ -125,10 +134,11 @@ export interface FileRouteTypes {
     | '/healthz'
     | '/profile'
     | '/sign-in'
-    | '/api/uploadthing'
+    | '/api/images'
     | '/auth/$path'
     | '/guest/$id'
     | '/api/auth/$'
+    | '/api/images/$key'
     | '/api/profile/avatar'
     | '/api/trpc/$'
   fileRoutesByTo: FileRoutesByTo
@@ -138,10 +148,11 @@ export interface FileRouteTypes {
     | '/healthz'
     | '/profile'
     | '/sign-in'
-    | '/api/uploadthing'
+    | '/api/images'
     | '/auth/$path'
     | '/guest/$id'
     | '/api/auth/$'
+    | '/api/images/$key'
     | '/api/profile/avatar'
     | '/api/trpc/$'
   id:
@@ -151,10 +162,11 @@ export interface FileRouteTypes {
     | '/healthz'
     | '/profile'
     | '/sign-in'
-    | '/api/uploadthing'
+    | '/api/images'
     | '/auth/$path'
     | '/guest/$id'
     | '/api/auth/$'
+    | '/api/images/$key'
     | '/api/profile/avatar'
     | '/api/trpc/$'
   fileRoutesById: FileRoutesById
@@ -165,7 +177,7 @@ export interface RootRouteChildren {
   HealthzRoute: typeof HealthzRoute
   ProfileRoute: typeof ProfileRoute
   SignInRoute: typeof SignInRoute
-  ApiUploadthingRoute: typeof ApiUploadthingRoute
+  ApiImagesRoute: typeof ApiImagesRouteWithChildren
   AuthPathRoute: typeof AuthPathRoute
   GuestIdRoute: typeof GuestIdRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
@@ -210,11 +222,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignInRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/uploadthing': {
-      id: '/api/uploadthing'
-      path: '/api/uploadthing'
-      fullPath: '/api/uploadthing'
-      preLoaderRoute: typeof ApiUploadthingRouteImport
+    '/api/images': {
+      id: '/api/images'
+      path: '/api/images'
+      fullPath: '/api/images'
+      preLoaderRoute: typeof ApiImagesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/auth/$path': {
@@ -238,6 +250,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/images/$key': {
+      id: '/api/images/$key'
+      path: '/$key'
+      fullPath: '/api/images/$key'
+      preLoaderRoute: typeof ApiImagesKeyRouteImport
+      parentRoute: typeof ApiImagesRoute
+    }
     '/api/profile/avatar': {
       id: '/api/profile/avatar'
       path: '/api/profile/avatar'
@@ -255,13 +274,25 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface ApiImagesRouteChildren {
+  ApiImagesKeyRoute: typeof ApiImagesKeyRoute
+}
+
+const ApiImagesRouteChildren: ApiImagesRouteChildren = {
+  ApiImagesKeyRoute: ApiImagesKeyRoute,
+}
+
+const ApiImagesRouteWithChildren = ApiImagesRoute._addFileChildren(
+  ApiImagesRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   GuestsRoute: GuestsRoute,
   HealthzRoute: HealthzRoute,
   ProfileRoute: ProfileRoute,
   SignInRoute: SignInRoute,
-  ApiUploadthingRoute: ApiUploadthingRoute,
+  ApiImagesRoute: ApiImagesRouteWithChildren,
   AuthPathRoute: AuthPathRoute,
   GuestIdRoute: GuestIdRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,

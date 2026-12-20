@@ -3,6 +3,7 @@
 import { createDeploymentDatabase } from './database'
 
 import { databaseUrl } from '../src/server/db/connection'
+import { s3ImageStore } from '../src/server/image-store'
 
 const origin = process.env.VERIFY_ORIGIN || 'http://127.0.0.1:3000'
 const sql = createDeploymentDatabase(databaseUrl())
@@ -71,18 +72,32 @@ try {
   const guests = await request('/guests', 307)
   if (!guests.headers.get('Location')?.endsWith('/sign-in'))
     throw new Error('Signed-out admin request was not sent to sign-in')
-  await request('/api/uploadthing?actionType=upload&slug=logoUploader', 403, {
+  await request('/api/images', 401, {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/json',
-      'x-uploadthing-package': '@uploadthing/react',
-      'x-uploadthing-version': '7.7.4'
+      Origin: new URL(process.env.BETTER_AUTH_URL!).origin,
+      'Content-Type': 'image/png'
     },
-    body: JSON.stringify({
-      files: [{ name: 'a.png', size: 1, type: 'image/png', lastModified: 0 }],
-      input: null
-    })
+    body: new Uint8Array([0x89, 0x50, 0x4e, 0x47])
   })
+
+  // The app reaches its bucket and serves stored images from it.
+  const store = s3ImageStore()
+  const probeKey = `${crypto.randomUUID()}.png`
+  const probe = crypto.getRandomValues(new Uint8Array(32))
+  await store.put(probeKey, probe, 'image/png')
+  try {
+    const served = await request(`/api/images/${probeKey}`)
+    if (
+      served.headers.get('Content-Type') !== 'image/png' ||
+      served.headers.get('X-Content-Type-Options') !== 'nosniff' ||
+      !Buffer.from(await served.arrayBuffer()).equals(Buffer.from(probe))
+    )
+      throw new Error('Stored image was not served correctly')
+  } finally {
+    await store.delete(probeKey)
+  }
+  await request(`/api/images/${crypto.randomUUID()}.png`, 404)
   // The old unauthenticated email relays must stay gone.
   await request('/api/rsvp-choice', 404, { method: 'POST', body: '{}' })
 

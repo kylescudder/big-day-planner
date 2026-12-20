@@ -103,9 +103,9 @@ export function EditGuestModal({
     <Drawer open={open} onOpenChange={onOpenChange}>
       <DrawerContent>
         <DrawerHeader>
-          <DrawerTitle>Add Guest</DrawerTitle>
+          <DrawerTitle>Edit Guest</DrawerTitle>
           <DrawerDescription>
-            Add the guests required information.
+            Change any of the guest details below.
           </DrawerDescription>
         </DrawerHeader>
         <Form {...form}>

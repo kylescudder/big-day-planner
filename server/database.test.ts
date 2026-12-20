@@ -5,12 +5,37 @@ import { join } from 'node:path'
 import postgres from 'postgres'
 import sharp from 'sharp'
 import { sql as query } from 'drizzle-orm'
+import { hashPassword } from 'better-auth/crypto'
 
 import { databaseUrl } from '../src/server/db/connection'
 import { stallHealthQueries } from './postgres-proxy'
 
 const testUrl = process.env.TEST_DATABASE_URL
 if (!testUrl) throw new Error('TEST_DATABASE_URL is required')
+// The image storage tests need a real Garage: ./start-storage.sh, then
+// TEST_S3_ENDPOINT=http://127.0.0.1:3900. Required, so they never silently
+// drop out of a run.
+if (!process.env.TEST_S3_ENDPOINT)
+  throw new Error('TEST_S3_ENDPOINT is required (run ./start-storage.sh)')
+
+// Guest emails go to a loopback stand-in for the Resend API, never the real
+// one. The Resend client reads RESEND_BASE_URL when it is first imported.
+const sentMail: { to: string[]; subject: string }[] = []
+const mailServer = Bun.serve({
+  hostname: '127.0.0.1',
+  port: 0,
+  async fetch(request) {
+    const body = (await request.json()) as {
+      to: string | string[]
+      subject: string
+    }
+    sentMail.push({ to: [body.to].flat(), subject: body.subject })
+    return Response.json({ id: crypto.randomUUID() })
+  }
+})
+process.env.RESEND_BASE_URL = mailServer.url.origin
+process.env.RESEND_API_KEY = 're_test_loopback'
+process.env.EMAIL_FROM_ADDRESS = 'rsvp@example.com'
 
 // The repository reads its connection from the environment on import.
 const healthProxy = await stallHealthQueries(
@@ -21,8 +46,39 @@ healthProxy.allowNewConnections()
 process.env.DATABASE_URL = healthProxy.url
 process.env.SKIP_ENV_VALIDATION = '1'
 
-const sql = postgres(testUrl, { max: 1, onnotice: () => {} })
+const sql = postgres(testUrl, {
+  max: 1,
+  connect_timeout: 2,
+  onnotice: () => {}
+})
 const guestId = '77777777-7777-4777-8777-777777777777'
+
+// An in-memory stand-in for the Garage bucket, for handler tests.
+function memoryImageStore() {
+  const objects = new Map<string, { body: Uint8Array; type: string }>()
+  return Object.assign(
+    {
+      async put(key: string, body: Uint8Array, type: string) {
+        objects.set(key, { body: new Uint8Array(body), type })
+      },
+      async get(key: string) {
+        const object = objects.get(key)
+        if (!object) return null
+        return {
+          body: new Response(object.body as Uint8Array<ArrayBuffer>).body!,
+          type: object.type,
+          size: object.body.byteLength,
+          etag: `"${Bun.hash(object.body).toString(16)}"`
+        }
+      },
+      async delete(key: string) {
+        objects.delete(key)
+      },
+      async check() {}
+    },
+    { objects }
+  )
+}
 const partnerId = '88888888-8888-4888-8888-888888888888'
 
 async function migrate() {
@@ -44,6 +100,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await sql.end()
   await healthProxy.close()
+  await mailServer.stop(true)
 })
 
 describe('migrations', () => {
@@ -65,6 +122,7 @@ describe('migrations', () => {
       'detail',
       'espoused',
       'guest',
+      'guest_code_limit',
       'hotels',
       'image',
       'main',
@@ -76,7 +134,7 @@ describe('migrations', () => {
     ])
     const [journal] =
       await sql`SELECT count(*)::int AS applied FROM drizzle.__drizzle_migrations`
-    expect(journal!.applied).toBe(3)
+    expect(journal!.applied).toBe(4)
   })
 
   test('move a journal left in public by earlier releases, keeping its history', async () => {
@@ -105,12 +163,12 @@ describe('migrations', () => {
     ).toBeNull()
     const [journal] =
       await sql`SELECT count(*)::int AS applied FROM drizzle.__drizzle_migrations`
-    expect(journal!.applied).toBe(3)
+    expect(journal!.applied).toBe(4)
   })
 })
 
 describe('Better Auth migration', () => {
-  test('adds only auth and profile tables and keeps existing wedding data unchanged', async () => {
+  test('adds only auth, profile and code-limit tables and keeps existing wedding data unchanged', async () => {
     // Recreate a database that has only the baseline, as production does now.
     const baseline = await Bun.file(
       new URL('../drizzle/0000_baseline.sql', import.meta.url)
@@ -219,6 +277,73 @@ describe('guest responses', () => {
     expect((await repository.getGuestByKey('testkey'))?.[0]?.id).toBe(guestId)
     expect(await repository.getGuestByKey('missing')).toBeNull()
   })
+
+  test('through the API change only the responding guest and email only stored addresses', async () => {
+    const { appRouter } = await import('../src/server/trpc')
+    const anonymous = appRouter.createCaller({
+      userId: null,
+      clientAddress: null
+    })
+    const otherId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    const missingId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+    await sql`INSERT INTO espoused (id, groom, bride, groom_email, bride_email)
+      VALUES ('33333333-3333-4333-8333-333333333333', 'Groom', 'Bride', 'groom@example.com', 'bride@example.com')`
+    await sql`
+      INSERT INTO guest (id, forename, surname, email, phone, address1, song, artist, "guestKey")
+      VALUES (${otherId}, 'Other', 'Party', 'other@example.com', '0', '2 Road', '', '', 'otherkey')
+    `
+    try {
+      const [other] = await sql`SELECT * FROM guest WHERE id = ${otherId}`
+      sentMail.length = 0
+
+      // The browser sends the whole guest; only the answer may change.
+      await anonymous.rsvp({
+        id: guestId,
+        rsvpAnswer: false,
+        email: 'someone-else@example.net',
+        guestKey: 'changed'
+      } as never)
+      expect(
+        (
+          await sql`SELECT email, "guestKey", rsvp, rsvp_answer FROM guest WHERE id = ${guestId}`
+        )[0]
+      ).toEqual({
+        email: 'guest@example.com',
+        guestKey: 'testkey',
+        rsvp: true,
+        rsvp_answer: false
+      })
+      expect((await sql`SELECT * FROM guest WHERE id = ${otherId}`)[0]).toEqual(
+        other
+      )
+
+      // The couple and the guest are emailed at their stored addresses.
+      const deadline = Date.now() + 5000
+      while (sentMail.length < 2 && Date.now() < deadline) await Bun.sleep(50)
+      expect(sentMail.flatMap(({ to }) => to).sort()).toEqual([
+        'bride@example.com',
+        'groom@example.com',
+        'guest@example.com'
+      ])
+
+      // An unknown guest is refused and nothing is created for it.
+      await expect(
+        anonymous.rsvp({ id: missingId, rsvpAnswer: true })
+      ).rejects.toThrow('Guest not found')
+      expect(
+        (
+          await sql`SELECT count(*)::int AS n FROM guest WHERE id = ${missingId}`
+        )[0]!.n
+      ).toBe(0)
+      // Invitation codes are at most 20 characters.
+      await expect(
+        anonymous.guestByKey({ guestKey: 'x'.repeat(21) })
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    } finally {
+      await sql`DELETE FROM guest WHERE id = ${otherId}`
+      await sql`DELETE FROM espoused`
+    }
+  })
 })
 
 describe('address lookup', () => {
@@ -287,6 +412,61 @@ test('timed-out health probes stop SQL and preserve shared pool availability', a
   expect((await healthResponse()).status).toBe(200)
 }, 15000)
 
+test('the app pool rejects a connection refused by the role limit within a few seconds', async () => {
+  // postgres.js v4 retries 53300 until connect_timeout passes; the app keeps
+  // that short so pages fail fast instead of hanging during a limit blip.
+  const role = 'bdp_test_limited_' + crypto.randomUUID().slice(0, 8)
+  const [database] = await sql`SELECT current_database() AS name`
+  await sql.unsafe(`CREATE ROLE "${role}" LOGIN NOSUPERUSER CONNECTION LIMIT 1`)
+  const url = new URL(testUrl)
+  url.username = role
+  url.password = ''
+  const holder = postgres(url.toString(), {
+    max: 1,
+    connect_timeout: 2,
+    onnotice: () => {}
+  })
+  try {
+    await sql.unsafe(
+      `GRANT CONNECT ON DATABASE "${String(database!.name).replaceAll('"', '""')}" TO "${role}"`
+    )
+    // Take the role's only slot, so the app's first connection is refused.
+    await holder`SELECT 1`
+    // A fresh process imports the real app pool with this role's URL.
+    const child = Bun.spawn(
+      [
+        'bun',
+        '-e',
+        `import { sql } from 'drizzle-orm'
+        import { db } from './src/server/db'
+        const started = performance.now()
+        let code = 'none'
+        try { await db.execute(sql\`SELECT 1\`) }
+        catch (error) { code = error.cause?.code ?? error.code }
+        console.log(JSON.stringify({ code, ms: performance.now() - started }))
+        process.exit(0)`
+      ],
+      {
+        cwd: new URL('..', import.meta.url).pathname,
+        env: { ...process.env, DATABASE_URL: url.toString() },
+        stdout: 'pipe',
+        stderr: 'pipe'
+      }
+    )
+    expect(await child.exited).toBe(0)
+    const result = JSON.parse(await new Response(child.stdout).text()) as {
+      code: string
+      ms: number
+    }
+    expect(result.code).toBe('53300')
+    expect(result.ms).toBeLessThan(5000)
+  } finally {
+    await holder.end()
+    await sql.unsafe(`DROP OWNED BY "${role}"`)
+    await sql.unsafe(`DROP ROLE "${role}"`)
+  }
+}, 15000)
+
 test('health recovers on a new connection while the old socket stays stalled', async () => {
   const { healthResponse } = await import('../src/server/health')
   const proxy = healthProxy
@@ -313,8 +493,14 @@ test('health recovers on a new connection while the old socket stays stalled', a
 describe('API procedures', () => {
   test('public pages load, admin procedures need a session, and admin input is validated', async () => {
     const { appRouter } = await import('../src/server/trpc')
-    const anonymous = appRouter.createCaller({ userId: null })
-    const admin = appRouter.createCaller({ userId: 'user_admin' })
+    const anonymous = appRouter.createCaller({
+      userId: null,
+      clientAddress: null
+    })
+    const admin = appRouter.createCaller({
+      userId: 'user_admin',
+      clientAddress: null
+    })
 
     expect((await anonymous.session()).userId).toBeNull()
     expect(Array.isArray((await anonymous.home()).images)).toBe(true)
@@ -402,6 +588,71 @@ describe('API procedures', () => {
     expect(
       (await admin.guestsPage()).data.some((guest) => guest.id === id)
     ).toBe(false)
+  })
+
+  test('guest codes allow a limited number of wrong guesses per address', async () => {
+    const { appRouter } = await import('../src/server/trpc')
+    const { db } = await import('../src/server/db')
+    const { guestCodeAttempts, reserveGuestCodeAttempt } =
+      await import('../src/server/guest-code-limit')
+    await sql`DELETE FROM guest_code_limit`
+    try {
+      const from = (clientAddress: string) =>
+        appRouter.createCaller({ userId: null, clientAddress })
+      const guesser = from('192.0.2.10')
+      const refused = async (call: () => Promise<unknown>) => {
+        try {
+          await call()
+        } catch (error) {
+          return (error as { code?: string }).code
+        }
+        return 'answered'
+      }
+
+      // Right codes are never counted, however many times they're entered.
+      for (let i = 0; i < guestCodeAttempts.max + 2; i++)
+        expect(await guesser.guestByKey({ guestKey: 'testkey' })).toEqual({
+          id: guestId
+        })
+      for (let i = 0; i < guestCodeAttempts.max; i++)
+        expect(await guesser.guestByKey({ guestKey: `wrong${i}` })).toBeNull()
+      // Then this address is refused, even with the right code, until later.
+      expect(
+        await refused(() => guesser.guestByKey({ guestKey: 'wrong' }))
+      ).toBe('TOO_MANY_REQUESTS')
+      expect(
+        await refused(() => guesser.guestByKey({ guestKey: 'testkey' }))
+      ).toBe('TOO_MANY_REQUESTS')
+      // Another address, or no address at all, has its own allowance.
+      expect(
+        await from('192.0.2.11').guestByKey({ guestKey: 'testkey' })
+      ).toEqual({ id: guestId })
+      expect(
+        await appRouter
+          .createCaller({ userId: null, clientAddress: null })
+          .guestByKey({ guestKey: 'testkey' })
+      ).toEqual({ id: guestId })
+      // Parallel guesses can't overrun the limit.
+      const parallel = from('192.0.2.12')
+      const answers = await Promise.all(
+        Array.from({ length: guestCodeAttempts.max + 5 }, (_, i) =>
+          refused(() => parallel.guestByKey({ guestKey: `burst${i}` }))
+        )
+      )
+      expect(answers.filter((answer) => answer === 'answered')).toHaveLength(
+        guestCodeAttempts.max
+      )
+      // Only a hash of the address is stored, never the address.
+      const rows = await sql`SELECT key, count FROM guest_code_limit`
+      expect(rows.some(({ key }) => key.includes('192.0.2'))).toBe(false)
+      // A new window starts once the old one has passed.
+      const later = new Date(
+        Date.now() + guestCodeAttempts.seconds * 1000 + 1000
+      )
+      expect(await reserveGuestCodeAttempt(db, '192.0.2.10', later)).toBe(true)
+    } finally {
+      await sql`DELETE FROM guest_code_limit`
+    }
   })
 })
 
@@ -762,6 +1013,102 @@ describe('Better Auth', () => {
     expect(fixture.links.length).toBe(1)
   })
 
+  test('sign-in is refused, without starting a session, for removed or unverified addresses', async () => {
+    const fixture = await authFixture()
+    const { db } = await import('../src/server/db')
+    const { authAccount, authUser } =
+      await import('../src/server/db/auth-schema')
+    const { createBigDayPlannerAuth } =
+      await import('../src/server/auth-factory')
+    const password = 'Disposable Password123!'
+    async function credentialUser(email: string, emailVerified: boolean) {
+      const id = crypto.randomUUID()
+      await db
+        .insert(authUser)
+        .values({ id, name: 'Fixture', email, emailVerified })
+      await db.insert(authAccount).values({
+        id: crypto.randomUUID(),
+        accountId: id,
+        providerId: 'credential',
+        userId: id,
+        password: await hashPassword(password)
+      })
+      return id
+    }
+    const sessionsFor = async (userId: string) =>
+      (await sql`SELECT 1 FROM auth_session WHERE user_id = ${userId}`).length
+    const removed = await credentialUser('former@example.com', true)
+    const unverified = await credentialUser('bride@example.com', false)
+    const groom = await credentialUser('groom@example.com', true)
+
+    // A wrong password still gets the ordinary answer, so the refusal below
+    // reveals nothing to someone who does not hold the credential.
+    expect(
+      (
+        await fixture.request('/sign-in/email', {
+          email: 'former@example.com',
+          password: 'not the right password'
+        })
+      ).status
+    ).toBe(401)
+    // Better Auth refuses unverified passwords itself ("Email not verified");
+    // the session hook is what stops the removed address.
+    for (const [email, userId, message] of [
+      ['former@example.com', removed, 'This account does not have access.'],
+      ['bride@example.com', unverified, 'Email not verified']
+    ] as const) {
+      await sql`DELETE FROM auth_rate_limit`
+      const refused = await fixture.request('/sign-in/email', {
+        email,
+        password
+      })
+      expect(refused.status).toBe(403)
+      expect((await refused.json()).message).toBe(message)
+      expect(mergeCookies(refused)).not.toContain('session_token')
+      expect(await sessionsFor(userId)).toBe(0)
+    }
+
+    // Removing an address revokes sign-in for an account that used to work.
+    await sql`DELETE FROM auth_rate_limit`
+    expect(
+      (
+        await fixture.request('/sign-in/email', {
+          email: 'groom@example.com',
+          password
+        })
+      ).status
+    ).toBe(200)
+    expect(await sessionsFor(groom)).toBe(1)
+    const revokedAuth = createBigDayPlannerAuth(
+      db,
+      {
+        baseURL: authOrigin,
+        secret: authEnv.BETTER_AUTH_SECRET,
+        allowedEmails: ['bride@example.com'],
+        dailyEmailLimit: 40
+      },
+      async () => {}
+    )
+    await sql`DELETE FROM auth_rate_limit`
+    const revoked = await revokedAuth.handler(
+      new Request(authOrigin + '/api/auth/sign-in/email', {
+        method: 'POST',
+        headers: {
+          Origin: authOrigin,
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '203.0.113.251'
+        },
+        body: JSON.stringify({ email: 'groom@example.com', password })
+      })
+    )
+    expect(revoked.status).toBe(403)
+    expect((await revoked.json()).message).toBe(
+      'This account does not have access.'
+    )
+    expect(mergeCookies(revoked)).not.toContain('session_token')
+    expect(await sessionsFor(groom)).toBe(1)
+  })
+
   test('magic links are allowlisted, same-site only and single-use', async () => {
     const fixture = await authFixture()
     expect(
@@ -856,11 +1203,76 @@ describe('Better Auth', () => {
       expect((await call(path, method)).status).not.toBe(404)
   })
 
+  test("the API takes the client address from Cloudflare's header", async () => {
+    const { trpcHandler } = await import('../src/server/trpc-handler')
+    const { guestCodeAttempts } = await import('../src/server/guest-code-limit')
+    await sql`DELETE FROM guest_code_limit`
+    try {
+      const guess = (address: string) =>
+        trpcHandler(
+          new Request(authOrigin + '/api/trpc/guestByKey', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'cf-connecting-ip': address
+            },
+            body: JSON.stringify({ json: { guestKey: 'nobody' } })
+          })
+        )
+      for (let i = 0; i < guestCodeAttempts.max; i++)
+        expect((await guess('198.51.100.7')).status).toBe(200)
+      expect((await guess('198.51.100.7')).status).toBe(429)
+      expect((await guess('198.51.100.8')).status).toBe(200)
+    } finally {
+      await sql`DELETE FROM guest_code_limit`
+    }
+  })
+
+  test('an expired session no longer opens planner data', async () => {
+    const fixture = await authFixture()
+    const { cookie, user } = await signIn(fixture)
+    const { trpcHandler } = await import('../src/server/trpc-handler')
+    const guestsPage = () =>
+      trpcHandler(
+        new Request(authOrigin + '/api/trpc/guestsPage', {
+          headers: { Cookie: cookie }
+        })
+      )
+    expect((await guestsPage()).status).toBe(200)
+    await sql`UPDATE auth_session SET expires_at = now() - interval '1 minute'
+      WHERE user_id = ${user.id}`
+    expect((await guestsPage()).status).toBe(401)
+  })
+
   test('admin data, uploads and passkeys need a verified allowlisted session; guest pages stay public', async () => {
     const fixture = await authFixture()
     const { cookie, user } = await signIn(fixture)
     const { trpcHandler } = await import('../src/server/trpc-handler')
-    const { requireUploader } = await import('../src/server/uploadthing')
+    const { createImageHandler } = await import('../src/server/image-handler')
+    const upload = createImageHandler(memoryImageStore(), {
+      origin: authOrigin,
+      allowedEmails,
+      getSession: (headers) => fixture.auth.api.getSession({ headers })
+    })
+    const png = new Uint8Array(
+      await sharp({
+        create: { width: 4, height: 4, channels: 3, background: '#000' }
+      })
+        .png()
+        .toBuffer()
+    )
+    const uploadAs = (cookie: string) =>
+      upload(
+        new Request(authOrigin + '/api/images', {
+          method: 'POST',
+          headers: {
+            Origin: authOrigin,
+            Cookie: cookie,
+            'Content-Type': 'image/png'
+          },
+          body: png
+        })
+      )
     const trpc = (path: string, init: RequestInit = {}) =>
       trpcHandler(new Request(authOrigin + '/api/trpc/' + path, init))
 
@@ -870,14 +1282,8 @@ describe('Better Auth', () => {
     expect(signedIn.status).toBe(200)
     const session = await trpc('session', { headers: { Cookie: cookie } })
     expect((await session.json()).result.data.json.userId).toBe(user.id)
-    expect(
-      await requireUploader({
-        req: new Request(authOrigin, { headers: { Cookie: cookie } })
-      })
-    ).toEqual({ userId: user.id })
-    await expect(
-      requireUploader({ req: new Request(authOrigin) })
-    ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    expect((await uploadAs(cookie)).status).toBe(201)
+    expect((await uploadAs('')).status).toBe(401)
 
     // Guest responses work without a session; cross-site writes are refused.
     const guestByKey = (origin: string) =>
@@ -907,11 +1313,7 @@ describe('Better Auth', () => {
     expect(
       (await trpc('guestsPage', { headers: { Cookie: cookie } })).status
     ).toBe(401)
-    await expect(
-      requireUploader({
-        req: new Request(authOrigin, { headers: { Cookie: cookie } })
-      })
-    ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    expect((await uploadAs(cookie)).status).toBe(403)
     expect(
       (
         await fixture.request(
@@ -1106,5 +1508,258 @@ describe('Better Auth', () => {
         )
       ).status
     ).toBe(401)
+  })
+
+  test('wedding images are planner-only uploads, re-encoded, and served publicly from storage', async () => {
+    const fixture = await authFixture()
+    const { cookie, user } = await signIn(fixture)
+    const { createImageHandler } = await import('../src/server/image-handler')
+    const store = memoryImageStore()
+    const handler = createImageHandler(store, {
+      origin: authOrigin,
+      allowedEmails,
+      getSession: (headers) => fixture.auth.api.getSession({ headers })
+    })
+    const upload = (
+      body: BodyInit,
+      type = 'image/png',
+      session = cookie,
+      extra: Record<string, string> = {}
+    ) =>
+      handler(
+        new Request(authOrigin + '/api/images', {
+          method: 'POST',
+          body,
+          headers: {
+            Origin: authOrigin,
+            Cookie: session,
+            'Content-Type': type,
+            ...extra
+          }
+        })
+      )
+    const get = (key: string, headers: Record<string, string> = {}) =>
+      handler(new Request(authOrigin + '/api/images/' + key, { headers }))
+
+    // A large transparent PNG logo with metadata.
+    const logo = new Uint8Array(
+      await sharp({
+        create: {
+          width: 3000,
+          height: 1500,
+          channels: 4,
+          background: { r: 200, g: 20, b: 60, alpha: 0.5 }
+        }
+      })
+        .png()
+        .withMetadata({ exif: { IFD0: { Artist: 'Test metadata to strip' } } })
+        .toBuffer()
+    )
+
+    // Signed out, cross-site, wrong type, not an image, too large.
+    expect((await upload(logo, 'image/png', '')).status).toBe(401)
+    expect(
+      (
+        await upload(logo, 'image/png', cookie, {
+          Origin: 'https://evil.example'
+        })
+      ).status
+    ).toBe(403)
+    expect(
+      (await upload('<svg onload="alert(1)"/>', 'image/svg+xml')).status
+    ).toBe(415)
+    expect((await upload('<svg onload="alert(1)"/>', 'image/png')).status).toBe(
+      415
+    )
+    expect((await upload('GIF89a not really', 'image/jpeg')).status).toBe(415)
+    expect((await upload(new Uint8Array(10 * 1024 * 1024 + 1))).status).toBe(
+      413
+    )
+    expect(store.objects.size).toBe(0)
+
+    // Upload: re-encoded as PNG, transparency kept, capped at 2560 px, no EXIF.
+    const created = await upload(logo)
+    expect(created.status).toBe(201)
+    const { key } = (await created.json()) as { key: string }
+    expect(key).toMatch(/^[0-9a-f-]{36}\.png$/)
+    const served = await get(key)
+    expect(served.status).toBe(200)
+    expect(served.headers.get('Content-Type')).toBe('image/png')
+    expect(served.headers.get('Cache-Control')).toBe(
+      'public, max-age=31536000, immutable'
+    )
+    expect(served.headers.get('X-Content-Type-Options')).toBe('nosniff')
+    expect(served.headers.get('Content-Security-Policy')).toBe(
+      "default-src 'none'; sandbox"
+    )
+    const metadata = await sharp(
+      Buffer.from(await served.arrayBuffer())
+    ).metadata()
+    expect(metadata.format).toBe('png')
+    expect(metadata.width).toBe(2560)
+    expect(metadata.height).toBe(1280)
+    expect(metadata.hasAlpha).toBe(true)
+    expect(metadata.exif).toBeUndefined()
+
+    // Browsers revalidate with the ETag.
+    const etag = served.headers.get('ETag')!
+    expect((await get(key, { 'If-None-Match': etag })).status).toBe(304)
+
+    // Phone photos keep their format and are turned upright.
+    const photo = await upload(
+      new Uint8Array(
+        await sharp({
+          create: { width: 30, height: 20, channels: 3, background: '#88aa22' }
+        })
+          .jpeg()
+          .withMetadata({ orientation: 6 })
+          .toBuffer()
+      ),
+      'image/jpeg'
+    )
+    expect(photo.status).toBe(201)
+    const photoKey = ((await photo.json()) as { key: string }).key
+    expect(photoKey).toMatch(/\.jpg$/)
+    const upright = await sharp(
+      Buffer.from(await (await get(photoKey)).arrayBuffer())
+    ).metadata()
+    expect([upright.width, upright.height]).toEqual([20, 30])
+
+    // Images copied from UploadThing keep their original keys and are served
+    // from the bucket like any other. Missing keys of either shape are not
+    // found; nothing redirects to UploadThing any more.
+    await store.put('abcDEF123-copied_key.png', logo, 'image/png')
+    const copied = await get('abcDEF123-copied_key.png')
+    expect(copied.status).toBe(200)
+    expect(copied.headers.get('Content-Type')).toBe('image/png')
+    const missingCopied = await get('abcDEF123-missing_key.png')
+    expect(missingCopied.status).toBe(404)
+    expect(missingCopied.headers.get('Location')).toBeNull()
+    expect((await get(crypto.randomUUID() + '.png')).status).toBe(404)
+    expect((await get('..%2Fsecret')).status).toBe(404)
+    expect((await get('%E0%A4%A')).status).toBe(404)
+    expect(
+      (
+        await handler(
+          new Request(authOrigin + '/api/images/' + key, { method: 'DELETE' })
+        )
+      ).status
+    ).toBe(405)
+
+    // Removed or unverified planners lose upload access straight away.
+    await sql`UPDATE auth_user SET email_verified = false WHERE id = ${user.id}`
+    expect((await upload(logo)).status).toBe(403)
+    await sql`UPDATE auth_user SET email_verified = true WHERE id = ${user.id}`
+
+    // Storage failures are not exposed.
+    const broken = createImageHandler(
+      {
+        ...store,
+        get: async () => {
+          throw new Error('secret storage detail')
+        }
+      },
+      {
+        origin: authOrigin,
+        allowedEmails,
+        getSession: async () => null
+      }
+    )
+    const failure = await broken(new Request(authOrigin + '/api/images/' + key))
+    expect(failure.status).toBe(500)
+    expect(await failure.text()).not.toContain('secret')
+  })
+})
+
+// Runs against a real Garage (CI starts one with ./start-storage.sh); the
+// handler tests above use an in-memory bucket.
+describe('image storage (Garage)', () => {
+  beforeAll(() => {
+    process.env.S3_ENDPOINT = process.env.TEST_S3_ENDPOINT
+    process.env.S3_REGION = 'garage'
+    process.env.S3_BUCKET = process.env.TEST_S3_BUCKET || 'big-day-planner'
+    process.env.S3_ACCESS_KEY_ID =
+      process.env.TEST_S3_ACCESS_KEY_ID || 'GK0000000000000000000000de'
+    process.env.S3_SECRET_ACCESS_KEY =
+      process.env.TEST_S3_SECRET_ACCESS_KEY ||
+      '00000000000000000000000000000000000000000000000000000000000000de'
+  })
+
+  test('stores, serves and deletes objects in the bucket', async () => {
+    const { s3ImageStore } = await import('../src/server/image-store')
+    const store = s3ImageStore()
+    await store.check()
+    const key = `${crypto.randomUUID()}.png`
+    const body = crypto.getRandomValues(new Uint8Array(4096))
+    await store.put(key, body, 'image/png')
+    const stored = await store.get(key)
+    expect(stored?.type).toBe('image/png')
+    expect(stored?.size).toBe(body.byteLength)
+    expect(stored?.etag).toMatch(/^"[0-9a-f]+"$/)
+    expect(
+      Buffer.from(await new Response(stored!.body).arrayBuffer()).equals(
+        Buffer.from(body)
+      )
+    ).toBe(true)
+    await store.delete(key)
+    expect(await store.get(key)).toBeNull()
+    expect(() => s3ImageStore({})).toThrow(
+      'Image storage is not configured: S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY'
+    )
+    await expect(
+      s3ImageStore({
+        ...process.env,
+        S3_SECRET_ACCESS_KEY: 'f'.repeat(64)
+      }).check()
+    ).rejects.toThrow()
+  })
+
+  test('replaced and deleted images are removed once nothing uses them', async () => {
+    const { imageStore } = await import('../src/server/image-store')
+    const { updateImage, deleteImages, updateTimings, deleteTimings } =
+      await import('../src/server/repository')
+    const store = imageStore()
+    const put = async () => {
+      const key = `${crypto.randomUUID()}.png`
+      await store.put(key, new Uint8Array([1, 2, 3]), 'image/png')
+      return key
+    }
+    const exists = async (key: string) => {
+      const object = await store.get(key)
+      await object?.body.cancel()
+      return !!object
+    }
+    await sql`DELETE FROM image`
+    await sql`DELETE FROM timing`
+
+    const first = await put()
+    const id = crypto.randomUUID()
+    await updateImage({ id, type: 'footer', key: first })
+    const second = await put()
+    await updateImage({ id: crypto.randomUUID(), type: 'footer', key: second })
+    expect(await exists(first)).toBe(false)
+    expect(await exists(second)).toBe(true)
+    // The planner's Save re-sends every image; unchanged ones stay.
+    await updateImage({ id: crypto.randomUUID(), type: 'footer', key: second })
+    expect(await exists(second)).toBe(true)
+    const footers = await sql`SELECT key FROM image WHERE type = 'footer'`
+    expect(footers.map(({ key }) => key)).toEqual([second])
+
+    // An image a timing still uses is kept.
+    const timing = {
+      id: crypto.randomUUID(),
+      time: new Date(),
+      event: 'Ceremony',
+      altText: null,
+      imageUrl: second
+    }
+    await updateTimings(timing)
+    const [footer] = await sql`SELECT id FROM image WHERE type = 'footer'`
+    await deleteImages({ id: footer!.id, type: 'footer', key: second })
+    expect(await exists(second)).toBe(true)
+    await deleteTimings(timing)
+    expect(await exists(second)).toBe(false)
+    const [remaining] = await sql`SELECT count(*)::int AS images FROM image`
+    expect(remaining!.images).toBe(0)
   })
 })

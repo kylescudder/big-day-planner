@@ -127,8 +127,11 @@ export function EditHotels(props: {
     return (
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogTrigger asChild>
-          <Button variant='outline' className='mx-2'>
-            <BedIcon className='mr-2 h-4 w-4' />
+          <Button
+            variant='outline'
+            className='h-11 w-full justify-start gap-2 px-3'
+          >
+            <BedIcon className='h-4 w-4 shrink-0' />
             Edit Hotels
           </Button>
         </DialogTrigger>
@@ -147,8 +150,11 @@ export function EditHotels(props: {
   return (
     <Drawer open={open} onOpenChange={setOpen}>
       <DrawerTrigger asChild>
-        <Button variant='outline' className='mx-2'>
-          <BedIcon className='mr-2 h-4 w-4' />
+        <Button
+          variant='outline'
+          className='h-11 w-full justify-start gap-2 px-3'
+        >
+          <BedIcon className='h-4 w-4 shrink-0' />
           Edit Hotels
         </Button>
       </DrawerTrigger>

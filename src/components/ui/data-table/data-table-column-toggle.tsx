@@ -1,5 +1,7 @@
 import { DropdownMenu as DropdownMenuPrimitive } from 'radix-ui'
-import { type Table } from '@tanstack/react-table'
+import { type ReactTable, type RowData } from '@tanstack/react-table'
+
+import { type DataTableFeatures } from '@/components/ui/data-table/table-features'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -11,11 +13,11 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { SlidersHorizontalIcon } from 'lucide-react'
 
-interface DataTableViewOptionsProps<TData> {
-  table: Table<TData>
+interface DataTableViewOptionsProps<TData extends RowData> {
+  table: ReactTable<DataTableFeatures, TData>
 }
 
-export function DataTableViewOptions<TData>({
+export function DataTableViewOptions<TData extends RowData>({
   table
 }: DataTableViewOptionsProps<TData>) {
   return (
@@ -24,7 +26,7 @@ export function DataTableViewOptions<TData>({
         <Button
           variant='outline'
           size='sm'
-          className='ml-auto hidden h-8 lg:flex'
+          className='ml-auto hidden h-11 shrink-0 md:flex'
         >
           <SlidersHorizontalIcon className='mr-2 h-4 w-4' />
           View

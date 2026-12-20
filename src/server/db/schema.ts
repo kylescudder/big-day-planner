@@ -156,3 +156,4 @@ export type Colour = typeof colours.$inferSelect
 // Better Auth tables.
 export * from './auth-schema'
 export * from './profile-schema'
+export * from './guest-code-schema'

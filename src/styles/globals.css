@@ -1,8 +1,6 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 
-@source '../../node_modules/@uploadthing/react/dist/**';
-
 @font-face {
   font-family: 'Cooper Black';
   src: url('./fonts/COOPBL.woff') format('woff');

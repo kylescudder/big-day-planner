@@ -20,7 +20,7 @@ import {
   DrawerTrigger
 } from '@/components/ui/drawer'
 import { useMediaQuery } from '@/hooks/use-media-query'
-import { Main, Pudding, Starter, starters } from '@/server/db/schema'
+import { Main, Pudding, Starter } from '@/server/db/schema'
 import { trpc } from '@/lib/trpc'
 import { UtensilsIcon } from 'lucide-react'
 import { useState } from 'react'
@@ -77,8 +77,11 @@ export function EditMeals(props: {
     return (
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogTrigger asChild>
-          <Button variant='outline' className='mx-2'>
-            <UtensilsIcon className='pr-2' />
+          <Button
+            variant='outline'
+            className='h-11 w-full justify-start gap-2 px-3'
+          >
+            <UtensilsIcon className='h-4 w-4 shrink-0' />
             Edit Meals
           </Button>
         </DialogTrigger>
@@ -104,8 +107,11 @@ export function EditMeals(props: {
   return (
     <Drawer open={open} onOpenChange={setOpen}>
       <DrawerTrigger asChild>
-        <Button variant='outline' className='mx-2'>
-          <UtensilsIcon className='pr-2' />
+        <Button
+          variant='outline'
+          className='h-11 w-full justify-start gap-2 px-3'
+        >
+          <UtensilsIcon className='h-4 w-4 shrink-0' />
           Edit Meals
         </Button>
       </DrawerTrigger>

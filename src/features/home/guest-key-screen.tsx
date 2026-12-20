@@ -12,13 +12,15 @@ import {
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { trpc } from '@/lib/trpc'
+import { TRPCClientError } from '@trpc/client'
 import { useNavigate } from '@tanstack/react-router'
 import LoadingPage from '@/components/ui/loading/loading-page'
 
 export function GuestKeyScreen({
   backgroundImage
 }: {
-  backgroundImage: Images
+  /** Optional: without a landing image the code form shows on its own. */
+  backgroundImage?: Images
 }) {
   const [showOverlay, setShowOverlay] = useState(true)
   const [loading, setLoading] = useState(false)
@@ -29,7 +31,9 @@ export function GuestKeyScreen({
     return () => clearTimeout(timer)
   }, [])
 
-  const bgUrl = `url(${uploadUrl(backgroundImage.key)})`
+  const bgUrl = backgroundImage
+    ? `url(${uploadUrl(backgroundImage.key)})`
+    : undefined
 
   const form = useForm({
     defaultValues: {
@@ -39,7 +43,22 @@ export function GuestKeyScreen({
 
   async function onSubmit(values: { guestKey: string }) {
     setLoading(true)
-    const guest = await trpc.guestByKey.mutate({ guestKey: values.guestKey })
+    let guest: { id: string } | null
+    try {
+      guest = await trpc.guestByKey.mutate({ guestKey: values.guestKey })
+    } catch (error) {
+      const tooMany =
+        error instanceof TRPCClientError &&
+        error.data?.code === 'TOO_MANY_REQUESTS'
+      form.setError('guestKey', {
+        type: 'manual',
+        message: tooMany
+          ? 'too many wrong codes. please try again later.'
+          : 'sorry, something went wrong. please try again.'
+      })
+      setLoading(false)
+      return
+    }
 
     if (guest) {
       await navigate({ to: '/guest/$id', params: { id: guest.id } })

@@ -4,7 +4,9 @@ import {
   ChevronsUpDownIcon,
   EyeOffIcon
 } from 'lucide-react'
-import { type Column } from '@tanstack/react-table'
+import { type Column, type RowData } from '@tanstack/react-table'
+
+import { type DataTableFeatures } from '@/components/ui/data-table/table-features'
 
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -17,14 +19,14 @@ import {
 } from '@/components/ui/dropdown-menu'
 
 interface DataTableColumnHeaderProps<
-  TData,
+  TData extends RowData,
   TValue
 > extends React.HTMLAttributes<HTMLDivElement> {
-  column: Column<TData, TValue>
+  column: Column<DataTableFeatures, TData, TValue>
   title: string
 }
 
-export function DataTableColumnHeader<TData, TValue>({
+export function DataTableColumnHeader<TData extends RowData, TValue>({
   column,
   title,
   className
@@ -61,11 +63,15 @@ export function DataTableColumnHeader<TData, TValue>({
             <ArrowDownIcon className='text-muted-foreground/70 mr-2 h-3.5 w-3.5' />
             Desc
           </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => column.toggleVisibility(false)}>
-            <EyeOffIcon className='text-muted-foreground/70 mr-2 h-3.5 w-3.5' />
-            Hide
-          </DropdownMenuItem>
+          {column.getCanHide() && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => column.toggleVisibility(false)}>
+                <EyeOffIcon className='text-muted-foreground/70 mr-2 h-3.5 w-3.5' />
+                Hide
+              </DropdownMenuItem>
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

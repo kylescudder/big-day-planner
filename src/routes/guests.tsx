@@ -1,10 +1,6 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
-import { ThemeProvider } from 'next-themes'
-
-import { Toaster } from '@/components/ui/sonner'
-import Guests from '@/features/guests/guests'
-import TopBar from '@/features/guests/top-bar'
 import { trpc } from '@/lib/trpc'
+import { GuestsPage } from '../views/GuestsPage'
 
 export const Route = createFileRoute('/guests')({
   beforeLoad: async () => {
@@ -14,27 +10,3 @@ export const Route = createFileRoute('/guests')({
   loader: () => trpc.guestsPage.query(),
   component: GuestsPage
 })
-
-function GuestsPage() {
-  const data = Route.useLoaderData()
-  return (
-    <ThemeProvider
-      attribute='class'
-      defaultTheme='system'
-      enableSystem
-      disableTransitionOnChange
-    >
-      <div>
-        <TopBar authed={true} />
-        <div className='flex items-center justify-center'>
-          <div className='h-full w-full p-6 md:max-w-7xl'>
-            <div>
-              <Guests {...data} />
-            </div>
-            <Toaster />
-          </div>
-        </div>
-      </div>
-    </ThemeProvider>
-  )
-}

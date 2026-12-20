@@ -1,6 +1,6 @@
-// UploadThing's public app ID; files are served from its CDN.
-const appId = import.meta.env.VITE_UT_APP_ID ?? 'xgxwpeak3r'
+import { imagesPath } from '@/server/image-paths'
 
+// Images are served by the app from its private Garage bucket.
 export function uploadUrl(key: string | null | undefined) {
-  return `https://${appId}.ufs.sh/f/${key}`
+  return key ? `${imagesPath}/${encodeURIComponent(key)}` : ''
 }

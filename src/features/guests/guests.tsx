@@ -74,10 +74,6 @@ export default function Guests(props: {
 
   if (!props.data) return <LoadingPage />
 
-  const onNewGuest = (newGuest: Guest) => {
-    setGuests((prevGuests) => [...prevGuests, newGuest])
-  }
-
   const onSave = (entity: string) => {
     toast(`${entity} saved!`, {
       duration: 2000
@@ -85,39 +81,69 @@ export default function Guests(props: {
   }
 
   return (
-    <div>
-      <AddGuestModal
-        guests={guests}
-        onNewGuest={(g) => setGuests((c) => [...c, g])}
-      />
-      <EditDetails
-        details={props.details}
-        onDetailsSave={() => onSave('Details')}
-      />
-      <EditMeals
-        starters={props.starters}
-        mains={props.mains}
-        puddings={props.puddings}
-        onMealsSave={() => onSave('Meals')}
-      />
-      <EditEspoused
-        espoused={props.espoused}
-        onEspousedSave={() => onSave('Espoused')}
-      />
-      <EditImages images={props.images} onImagesSave={() => onSave('Images')} />
-      <EditTimings
-        timings={props.timings}
-        onTimingsSave={() => onSave('Timings')}
-      />
-      <EditTaxis taxis={props.taxis} onTaxisSave={() => onSave('Taxis')} />
-      <EditHotels hotels={props.hotels} onHotelsSave={() => onSave('Hotels')} />
-      <EditColours
-        colours={props.colours}
-        onColoursSave={() => onSave('Colours')}
-      />
-      <div className='flex flex-col'>
+    <div className='min-w-0 space-y-8'>
+      <section aria-labelledby='wedding-settings-heading' className='space-y-4'>
+        <h2 id='wedding-settings-heading' className='text-lg font-semibold'>
+          Wedding settings
+        </h2>
+        <div
+          role='group'
+          aria-label='Wedding settings'
+          className='grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4'
+        >
+          <EditDetails
+            details={props.details}
+            onDetailsSave={() => onSave('Details')}
+          />
+          <EditMeals
+            starters={props.starters}
+            mains={props.mains}
+            puddings={props.puddings}
+            onMealsSave={() => onSave('Meals')}
+          />
+          <EditEspoused
+            espoused={props.espoused}
+            onEspousedSave={() => onSave('Espoused')}
+          />
+          <EditImages
+            images={props.images}
+            onImagesSave={() => onSave('Images')}
+          />
+          <EditTimings
+            timings={props.timings}
+            onTimingsSave={() => onSave('Timings')}
+          />
+          <EditTaxis taxis={props.taxis} onTaxisSave={() => onSave('Taxis')} />
+          <EditHotels
+            hotels={props.hotels}
+            onHotelsSave={() => onSave('Hotels')}
+          />
+          <EditColours
+            colours={props.colours}
+            onColoursSave={() => onSave('Colours')}
+          />
+        </div>
+      </section>
+      <section
+        aria-labelledby='guest-list-heading'
+        className='min-w-0 space-y-4'
+      >
+        <div className='flex items-center justify-between gap-4'>
+          <div>
+            <h1 id='guest-list-heading' className='text-2xl font-semibold'>
+              Guest list
+            </h1>
+            <p className='text-muted-foreground text-sm'>
+              {guests.length} {guests.length === 1 ? 'guest' : 'guests'}
+            </p>
+          </div>
+          <AddGuestModal
+            guests={guests}
+            onNewGuest={(g) => setGuests((c) => [...c, g])}
+          />
+        </div>
         <DataTable columns={columns} data={guests || []} />
-      </div>
+      </section>
     </div>
   )
 }

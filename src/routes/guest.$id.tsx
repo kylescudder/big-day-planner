@@ -1,7 +1,6 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
-
-import { ClientGuestPage } from '@/features/guest/client-guest'
 import { trpc } from '@/lib/trpc'
+import { GuestPage } from '../views/GuestPage'
 
 export const Route = createFileRoute('/guest/$id')({
   loader: async ({ params }) => {
@@ -14,12 +13,3 @@ export const Route = createFileRoute('/guest/$id')({
   },
   component: GuestPage
 })
-
-function GuestPage() {
-  const { guestData, ...data } = Route.useLoaderData()
-  return (
-    <div>
-      <ClientGuestPage initialGuestData={guestData} {...data} />
-    </div>
-  )
-}

@@ -1,4 +1,6 @@
-import { type Table } from '@tanstack/react-table'
+import { type ReactTable, type RowData } from '@tanstack/react-table'
+
+import { type DataTableFeatures } from '@/components/ui/data-table/table-features'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -15,30 +17,30 @@ import {
   ChevronsRightIcon
 } from 'lucide-react'
 
-interface DataTablePaginationProps<TData> {
-  table: Table<TData>
+interface DataTablePaginationProps<TData extends RowData> {
+  table: ReactTable<DataTableFeatures, TData>
 }
 
-export function DataTablePagination<TData>({
+export function DataTablePagination<TData extends RowData>({
   table
 }: DataTablePaginationProps<TData>) {
   return (
-    <div className='flex items-center justify-between py-4'>
-      <div className='text-muted-foreground flex-1 text-sm'>
+    <div className='flex flex-wrap items-center justify-between gap-4 py-4'>
+      <div className='text-muted-foreground text-sm'>
         {table.getFilteredSelectedRowModel().rows.length} of{' '}
         {table.getFilteredRowModel().rows.length} row(s) selected.
       </div>
-      <div className='flex items-center space-x-6 lg:space-x-8'>
+      <div className='flex items-center gap-3 sm:gap-6'>
         <div className='hidden items-center space-x-2 md:flex'>
           <p className='text-sm font-medium'>Rows per page</p>
           <Select
-            value={`${table.getState().pagination.pageSize}`}
+            value={`${table.state.pagination.pageSize}`}
             onValueChange={(value) => {
               table.setPageSize(Number(value))
             }}
           >
             <SelectTrigger className='h-8 w-[70px]'>
-              <SelectValue placeholder={table.getState().pagination.pageSize} />
+              <SelectValue placeholder={table.state.pagination.pageSize} />
             </SelectTrigger>
             <SelectContent side='top'>
               {[10, 20, 30, 40, 50].map((pageSize) => (
@@ -49,9 +51,9 @@ export function DataTablePagination<TData>({
             </SelectContent>
           </Select>
         </div>
-        <div className='flex w-[100px] items-center justify-center text-sm font-medium'>
-          Page {table.getState().pagination.pageIndex + 1} of{' '}
-          {table.getPageCount()}
+        <div className='flex shrink-0 items-center justify-center text-sm font-medium'>
+          Page {table.state.pagination.pageIndex + 1} of{' '}
+          {Math.max(1, table.getPageCount())}
         </div>
         <div className='flex items-center space-x-2'>
           <Button
