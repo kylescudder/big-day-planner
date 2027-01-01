@@ -91,5 +91,8 @@
   "lint-staged": {
     "*": "prettier --check --ignore-unknown"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "overrides": {
+    "domutils": "^4.2.0"
+  }
 }
